@@ -6,15 +6,20 @@ import {
 	GallerySettings,
 	GallerySettingTab,
 } from "./settings";
+import { deriveCaption } from "./options";
+import { Lightbox } from "./lightbox";
 
 export default class GalleryCalloutPlugin extends Plugin {
 	settings: GallerySettings = DEFAULT_SETTINGS;
+	readonly lightbox = new Lightbox();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.addSettingTab(new GallerySettingTab(this.app, this));
 		applySettingsToBody(this.settings);
 		this.register(() => clearBodyState());
+		this.register(() => this.lightbox.close());
+		this.registerDomEvent(document, "click", (evt) => this.onDocumentClick(evt));
 	}
 
 	async loadSettings(): Promise<void> {
@@ -25,4 +30,26 @@ export default class GalleryCalloutPlugin extends Plugin {
 		await this.saveData(this.settings);
 		applySettingsToBody(this.settings);
 	}
+
+	private onDocumentClick(evt: MouseEvent): void {
+		if (!this.settings.lightbox) return;
+		const target = evt.target;
+		if (!(target instanceof HTMLImageElement)) return;
+		const callout = target.closest<HTMLElement>('.callout[data-callout="gallery"]');
+		if (!callout || target.closest(".gc-lightbox")) return;
+		const imgs = Array.from(callout.querySelectorAll<HTMLImageElement>(".callout-content img"));
+		if (imgs.length === 0) return;
+		evt.preventDefault();
+		evt.stopPropagation();
+		const images = imgs.map((img) => ({
+			src: img.currentSrc || img.src,
+			caption: deriveCaption(img.getAttribute("alt"), sourcePathOf(img)),
+		}));
+		this.lightbox.open(images, Math.max(0, imgs.indexOf(target)));
+	}
+}
+
+function sourcePathOf(img: HTMLImageElement): string | null {
+	const embed = img.closest(".internal-embed");
+	return embed?.getAttribute("src") ?? img.getAttribute("src");
 }
