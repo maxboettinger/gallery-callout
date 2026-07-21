@@ -1,0 +1,9 @@
+{
+  "id": "gallery-callout",
+  "name": "Gallery Callout",
+  "version": "0.1.0",
+  "minAppVersion": "1.6.0",
+  "description": "Turn a callout of ordinary image embeds into a grid, masonry, or carousel gallery with a lightbox.",
+  "author": "Max Boettinger",
+  "isDesktopOnly": false
+}
