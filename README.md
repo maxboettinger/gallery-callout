@@ -1,3 +1,115 @@
 # Gallery Callout
 
-Turn a callout of ordinary image embeds into a grid, masonry, or carousel gallery with a lightbox. Work in progress — full docs on first release.
+Turn a callout of ordinary image embeds into a **grid**, **masonry**, or **carousel** gallery with a click-to-zoom lightbox — no special syntax beyond a normal `> [!gallery]` callout full of `![[...]]` and `![](...)` embeds.
+
+![Grid gallery in Reading view, with a broken embed rendered as a compact chip](docs/img/grid-reading-view.png)
+
+## What it does
+
+Write a callout whose type is `gallery` and fill it with image embeds — local (`![[file.png]]`) or remote (`![](https://...)`) — exactly as you already would. Gallery Callout lays those embeds out as a responsive image grid, a Pinterest-style masonry column, or a swipeable/scrollable carousel, and adds a lightbox so any thumbnail opens full-size with keyboard and click navigation. No change to how you write embeds, no extra front matter, no attachments folder conventions to follow.
+
+## Install
+
+Not yet on the community plugin list. Install via [BRAT](https://github.com/TfTHacker/obsidian42-brat) (Beta Reviewer's Auto-update Tool):
+
+1. Install **BRAT** from Community Plugins if you don't already have it.
+2. In BRAT's settings, **Add Beta Plugin** → enter `maxboettinger/gallery-callout`.
+3. Enable **Gallery Callout** in Settings → Community plugins.
+
+## Syntax
+
+```markdown
+> [!gallery|<tokens>]
+> ![[photo-1.png]]
+> ![[photo-2.png|A caption for this one]]
+> ![](https://example.com/photo-3.jpg)
+```
+
+`<tokens>` is an optional, space-separated, order-independent list after the `|`. Omit it entirely for `> [!gallery]` with all defaults.
+
+| Token | Values | Effect |
+|---|---|---|
+| mode | `grid` \| `masonry` \| `carousel` | Layout. Falls back to the plugin's **default layout** setting when omitted. |
+| columns | `2`–`6` | Column count for grid/masonry. Falls back to the **default columns** setting when omitted. Has no effect on carousel. |
+| height | `short` \| `medium` \| `tall` | Thumbnail row height for grid and carousel. Falls back to the **default thumbnail height** setting when omitted. Masonry sizes items by their own aspect ratio at 100% column width, so this token has no visible effect in masonry mode. |
+
+Examples:
+
+```markdown
+> [!gallery|masonry]
+> ![[a.png]]
+> ![[b.png]]
+
+> [!gallery|grid 4 short]
+> ![[a.png]]
+> ![[b.png]]
+> ![[c.png]]
+
+> [!gallery|carousel]
+> ![[a.png]]
+> ![[b.png]]
+
+> [!gallery] Trip photos
+> ![[a.png]]
+> ![[b.png]]
+```
+
+An untitled `> [!gallery]` callout normally renders with an auto-generated **"Gallery"** title from Obsidian's own callout system; this plugin hides that specific auto-title (see [Known limitations](#known-limitations)). Give the callout an explicit title (`> [!gallery] Trip photos`) and it's shown as normal.
+
+## Captions
+
+A thumbnail's caption comes from the embed's alt/display text — `![[file.png|A caption for this one]]` or a remote image's alt text. If you don't give an embed a display-text caption, Obsidian auto-fills the alt with the filename; Gallery Callout detects and suppresses that echo so bare embeds don't show their own filename as a fake caption. Captions are hidden under thumbnails by default — turn on **Captions under thumbnails** in settings to show them (this also drives whether the lightbox shows a caption for that image). Broken/unresolved local embeds render as a compact "could not be found" chip instead of a caption or image.
+
+## Lightbox
+
+Click any thumbnail to open it full-size:
+
+![Lightbox open on an image, showing its caption, the image counter, and prev/next arrows](docs/img/lightbox-caption.png)
+
+- **Click** a thumbnail to open, **click the backdrop** or the **×** to close, **Esc** also closes.
+- **←/→** or the on-screen arrows step through the gallery's images, wrapping around at both ends.
+- A **counter** (`2 / 5`) is shown for multi-image galleries; single-image galleries hide the counter and arrows.
+- Each image's caption (when captions are enabled) follows it into the lightbox.
+- Turn the lightbox off entirely with the **Open lightbox on click** setting — clicking then falls through to Obsidian's normal image behavior.
+
+## Carousel
+
+`carousel` mode renders a horizontally-scrollable strip with prev/next buttons and paging dots, in addition to native touch/trackpad swipe:
+
+![Carousel gallery with prev/next arrows and paging dots, grid and masonry sections below](docs/img/carousel-controls.png)
+
+## Settings
+
+| Setting | Default | Applies |
+|---|---|---|
+| Default layout | Grid | Used by any `> [!gallery]` callout that doesn't specify a mode token. |
+| Default columns | 3 | Used by grid/masonry callouts that don't specify a columns token. |
+| Default thumbnail height | Medium | Used by grid/carousel callouts that don't specify a height token. |
+| Captions under thumbnails | Off | Applies live — no reload needed. |
+| Open lightbox on click | On | Applies live — no reload needed. |
+
+Masonry, another layout example, for comparison:
+
+![Masonry gallery, two columns, tall thumbnails](docs/img/masonry-reading-view.png)
+
+## How it works
+
+Gallery Callout is intentionally CSS-first. The layout — grid columns, masonry columns, carousel scroll-snap — is driven entirely by `data-callout="gallery"` and `data-callout-metadata="<tokens>"` attributes that Obsidian's own callout renderer already puts on the DOM, matched by plain CSS selectors and a handful of `--gc-*` custom properties for the configurable bits (columns, thumbnail height). A thin JavaScript layer only adds what CSS can't: a delegated, capture-phase click handler for the lightbox (registered once on `document`, so it works no matter how many galleries are on the page and runs early enough to pre-empt Obsidian's own mobile image viewer), and a small `MarkdownPostProcessor` that builds the carousel's prev/next buttons and paging dots and wraps captioned embeds for styling.
+
+Because the layout is CSS-first, **a `> [!gallery]` callout degrades gracefully with the plugin disabled or uninstalled** — it's still valid Obsidian callout syntax, so it renders as a normal callout box containing your embeds, one per line, just without the grid/masonry/carousel layout or the lightbox.
+
+Works in **Reading view**, **Live Preview**, and **on mobile** (`isDesktopOnly: false`).
+
+## Known limitations
+
+- **"Gallery" auto-title heuristic.** Obsidian auto-fills the title of an untitled `> [!gallery]` callout with the capitalized callout type, i.e. exactly `"Gallery"`. This plugin hides that title using a simple exact-string match (`callout-title-inner` text === `"Gallery"`) rather than tracking whether you actually typed a title. In the extremely unlikely case you deliberately title a gallery exactly `Gallery`, it will also be hidden.
+- **Masonry ignores the height token.** `short`/`medium`/`tall` only affects grid and carousel thumbnail rows; masonry always sizes each item by its own aspect ratio at 100% column width.
+- Only tested against Obsidian's built-in image embed rendering; other community plugins that alter embed markup may not be recognized as gallery items.
+
+## Privacy
+
+No network calls except images you've embedded yourself (local or remote, exactly as they'd load without this plugin). No telemetry, no analytics, no external requests of any kind. The plugin reads and writes only its own settings file (`data.json` in the plugin's folder).
+
+## License
+
+[MIT](LICENSE)
