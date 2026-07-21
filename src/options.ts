@@ -9,15 +9,27 @@ export interface GalleryOptions {
 
 const MODES: readonly string[] = ["grid", "masonry", "carousel"];
 const HEIGHTS: readonly string[] = ["short", "medium", "tall"];
+// Fixed precedence for degenerate metadata with multiple mode tokens (e.g. "carousel
+// grid"), matching the CSS stylesheet's source order (grid rules, then masonry, then
+// carousel) so JS-derived state (e.g. carousel controls) agrees with what the CSS
+// actually renders.
+const MODE_PRECEDENCE: readonly GalleryMode[] = ["carousel", "masonry", "grid"];
 
 /** Parse the space-separated option tokens from data-callout-metadata. Unknown tokens are ignored. */
 export function parseGalleryMeta(meta: string | null | undefined): GalleryOptions {
 	const opts: GalleryOptions = { mode: null, columns: null, height: null };
 	if (!meta) return opts;
+	const matchedModes: GalleryMode[] = [];
 	for (const token of meta.trim().toLowerCase().split(/\s+/)) {
-		if (MODES.includes(token)) opts.mode = token as GalleryMode;
+		if (MODES.includes(token)) matchedModes.push(token as GalleryMode);
 		else if (HEIGHTS.includes(token)) opts.height = token as ThumbHeight;
 		else if (/^[2-6]$/.test(token)) opts.columns = Number(token);
+	}
+	for (const mode of MODE_PRECEDENCE) {
+		if (matchedModes.includes(mode)) {
+			opts.mode = mode;
+			break;
+		}
 	}
 	return opts;
 }

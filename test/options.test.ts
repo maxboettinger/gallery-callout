@@ -27,6 +27,12 @@ describe("parseGalleryMeta", () => {
 		expect(parseGalleryMeta("Carousel TALL").mode).toBe("carousel");
 		expect(parseGalleryMeta("Carousel TALL").height).toBe("tall");
 	});
+
+	it("resolves multiple mode tokens by fixed precedence: carousel > masonry > grid", () => {
+		expect(parseGalleryMeta("carousel grid").mode).toBe("carousel");
+		expect(parseGalleryMeta("grid masonry").mode).toBe("masonry");
+		expect(parseGalleryMeta("carousel masonry grid").mode).toBe("carousel");
+	});
 });
 
 describe("deriveCaption", () => {

@@ -58,7 +58,7 @@ An untitled `> [!gallery]` callout normally renders with an auto-generated **"Ga
 
 ## Captions
 
-A thumbnail's caption comes from the embed's alt/display text — `![[file.png|A caption for this one]]` or a remote image's alt text. If you don't give an embed a display-text caption, Obsidian auto-fills the alt with the filename; Gallery Callout detects and suppresses that echo so bare embeds don't show their own filename as a fake caption. Captions are hidden under thumbnails by default — turn on **Captions under thumbnails** in settings to show them (this also drives whether the lightbox shows a caption for that image). Broken/unresolved local embeds render as a compact "could not be found" chip instead of a caption or image.
+A thumbnail's caption comes from the embed's alt/display text — `![[file.png|A caption for this one]]` or a remote image's alt text. If you don't give an embed a display-text caption, Obsidian auto-fills the alt with the filename; Gallery Callout detects and suppresses that echo so bare embeds don't show their own filename as a fake caption. Captions are hidden under thumbnails by default — turn on **Captions under thumbnails** in settings to show them. That setting only affects thumbnails: the lightbox always shows an image's caption (when it has one) regardless of this setting. Broken/unresolved local embeds render as a compact "could not be found" chip instead of a caption or image.
 
 ## Lightbox
 
@@ -105,6 +105,7 @@ Works in **Reading view**, **Live Preview**, and **on mobile** (`isDesktopOnly: 
 - **"Gallery" auto-title heuristic.** Obsidian auto-fills the title of an untitled `> [!gallery]` callout with the capitalized callout type, i.e. exactly `"Gallery"`. This plugin hides that title using a simple exact-string match (`callout-title-inner` text === `"Gallery"`) rather than tracking whether you actually typed a title. In the extremely unlikely case you deliberately title a gallery exactly `Gallery`, it will also be hidden.
 - **Masonry ignores the height token.** `short`/`medium`/`tall` only affects grid and carousel thumbnail rows; masonry always sizes each item by its own aspect ratio at 100% column width.
 - Only tested against Obsidian's built-in image embed rendering; other community plugins that alter embed markup may not be recognized as gallery items.
+- **Pop-out windows aren't fully supported yet.** Default-mode layout (the plugin's Default layout setting, applied via a `body` class) and the lightbox only work in the main window. Galleries with an explicit mode token (e.g. `> [!gallery|grid]`) still render their layout correctly in a pop-out, since that's driven by the callout's own attributes rather than the main window's `body` class.
 
 ## Privacy
 
