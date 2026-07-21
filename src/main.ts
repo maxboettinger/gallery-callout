@@ -8,7 +8,7 @@ import {
 } from "./settings";
 import { deriveCaption } from "./options";
 import { Lightbox } from "./lightbox";
-import { galleryPostProcessor } from "./enhance";
+import { cleanupEnhancedGalleries, galleryPostProcessor } from "./enhance";
 
 export default class GalleryCalloutPlugin extends Plugin {
 	settings: GallerySettings = DEFAULT_SETTINGS;
@@ -20,6 +20,10 @@ export default class GalleryCalloutPlugin extends Plugin {
 		applySettingsToBody(this.settings);
 		this.register(() => clearBodyState());
 		this.register(() => this.lightbox.close());
+		// GalleryEnhancer.onunload only fires on DOM detachment (note close / re-render), not
+		// on plugin disable, so this plugin-level sweep is needed to avoid leaving orphaned
+		// nav buttons, dots, item wrappers, and marker classes in still-open notes.
+		this.register(() => cleanupEnhancedGalleries());
 		// Capture phase: must run before Obsidian's own delegated img/video click
 		// handler (registered on the preview container in the bubble phase), which
 		// opens its native mobile-image-viewer on mobile whenever the event reaches

@@ -74,7 +74,6 @@ export class GallerySettingTab extends PluginSettingTab {
 				s
 					.setLimits(2, 6, 1)
 					.setValue(this.plugin.settings.defaultColumns)
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.plugin.settings.defaultColumns = value;
 						await this.plugin.saveSettings();

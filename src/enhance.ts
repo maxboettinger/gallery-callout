@@ -24,14 +24,36 @@ export function galleryPostProcessor(
 	}
 }
 
-class GalleryEnhancer extends MarkdownRenderChild {
-	/** Elements this instance created, tracked so onunload can remove them precisely
-	 *  instead of guessing at what belongs to the plugin. */
-	private navPrev: HTMLElement | null = null;
-	private navNext: HTMLElement | null = null;
-	private dotsEl: HTMLElement | null = null;
-	private readonly wrappedItems: HTMLElement[] = [];
+/** Strip all enhancement DOM from a single rendered gallery callout: removes the nav
+ *  buttons and dots container, unwraps .gc-item caption wrappers (putting the embed/img
+ *  back and dropping the caption), and clears the marker classes. Shared by
+ *  GalleryEnhancer.onunload (single callout, DOM detach / re-render) and
+ *  cleanupEnhancedGalleries (every open callout, plugin disable/unload). */
+function unenhanceCallout(callout: HTMLElement): void {
+	for (const el of Array.from(callout.querySelectorAll<HTMLElement>(".gc-nav, .gc-dots"))) {
+		el.remove();
+	}
+	for (const wrapper of Array.from(callout.querySelectorAll<HTMLElement>(".gc-item"))) {
+		const item = wrapper.firstElementChild;
+		if (item) wrapper.replaceWith(item);
+		else wrapper.remove();
+	}
+	callout.removeClass("gc-no-title", "gc-enhanced");
+}
 
+/** Strip all enhancement DOM from every rendered gallery callout (plugin disable/unload).
+ *  MarkdownRenderChild.onunload only fires on DOM detachment (note close / re-render), not
+ *  on plugin disable, so this plugin-level sweep is needed to avoid leaving orphaned nav
+ *  buttons, dots, item wrappers, and marker classes in still-open notes. */
+export function cleanupEnhancedGalleries(): void {
+	for (const callout of Array.from(
+		document.querySelectorAll<HTMLElement>('.callout[data-callout="gallery"].gc-enhanced')
+	)) {
+		unenhanceCallout(callout);
+	}
+}
+
+class GalleryEnhancer extends MarkdownRenderChild {
 	constructor(
 		containerEl: HTMLElement,
 		private readonly settings: GallerySettings
@@ -55,24 +77,12 @@ class GalleryEnhancer extends MarkdownRenderChild {
 	// registerDomEvent listeners (nav buttons, dots, carousel scroll) are auto-cleaned by
 	// MarkdownRenderChild/Component on unload; everything else we created by hand (nav
 	// buttons, dots container, caption wrappers, and the classes below) has to be undone
-	// here, or disabling/reloading the plugin leaves orphaned unstyled DOM behind.
+	// here, or disabling/reloading the plugin leaves orphaned unstyled DOM behind. This
+	// only fires on DOM detachment (note close / re-render), not on plugin disable — see
+	// cleanupEnhancedGalleries for the plugin-level sweep that covers that case.
 	onunload(): void {
 		try {
-			this.navPrev?.remove();
-			this.navNext?.remove();
-			this.dotsEl?.remove();
-			this.navPrev = null;
-			this.navNext = null;
-			this.dotsEl = null;
-
-			for (const wrapper of this.wrappedItems) {
-				const item = wrapper.firstElementChild;
-				if (item) wrapper.replaceWith(item);
-				else wrapper.remove();
-			}
-			this.wrappedItems.length = 0;
-
-			this.containerEl.removeClass("gc-no-title", "gc-enhanced");
+			unenhanceCallout(this.containerEl);
 		} catch (error) {
 			console.error("gallery-callout: cleanup failed", error);
 		}
@@ -101,7 +111,6 @@ class GalleryEnhancer extends MarkdownRenderChild {
 			item.replaceWith(wrapper);
 			wrapper.appendChild(item);
 			wrapper.createSpan({ cls: "gc-caption", text: caption });
-			this.wrappedItems.push(wrapper);
 		}
 	}
 
@@ -121,11 +130,8 @@ class GalleryEnhancer extends MarkdownRenderChild {
 			attr: { "aria-label": "Next image" },
 		});
 		setIcon(next, "chevron-right");
-		this.navPrev = prev;
-		this.navNext = next;
 
 		const dotsEl = this.containerEl.createDiv({ cls: "gc-dots" });
-		this.dotsEl = dotsEl;
 		const dots: HTMLElement[] = [];
 		for (let i = 0; i < count; i++) {
 			const dot = dotsEl.createEl("button", {
