@@ -17,7 +17,7 @@
 - No injected `<style>` tags; all styling in `styles.css`; only Obsidian CSS variables for colors/spacing (`--text-muted`, `--radius-s`, `--size-4-2`, …). Exception: CSS **custom properties** (`--gc-*`) set on `document.body` from settings are allowed.
 - Everything registered through `this.registerDomEvent` / `this.registerEvent` / `ctx.addChild` so it dies with the plugin. Overlay must be removed on unload.
 - UI strings in sentence case (guideline + eslint rule).
-- All post-processor work must be idempotent and cheap: Live Preview destroys/rebuilds the callout widget on every cursor enter/leave.
+- All post-processor work must be idempotent and cheap. **Corrected by Task 2 spike (see `docs/superpowers/notes/2026-07-21-spike-findings.md`):** Live Preview does NOT rebuild the callout widget on mere cursor enter/leave — the same DOM node (and any enhancement children added to it) persists across cursor-only movement. The widget is only torn down and rebuilt (re-running the post-processor on fresh content) when the callout's underlying source text actually changes (e.g. editing a line inside it). Idempotency still matters (defensive coding, and because Reading View and Live Preview appear to share/cache the same rendered block), but it is not exercised by cursor movement alone.
 - Dev vault: `/Users/max/Documents/maxnet_remote` (the user's live vault — create only clearly-named test notes, delete them in Task 10; never touch other notes).
 - Verification tooling: the **obsidian-cli skill** (invoke `Skill(obsidian-cli)` for exact commands: plugin reload, error capture, JS eval, DOM inspection, screenshots). Use it in every "verify in vault" step.
 - Commit after every task (conventional commits: `feat:`, `test:`, `docs:`, `chore:`, `ci:`).
@@ -803,7 +803,8 @@ body.gc-mode-carousel
 }
 
 /* ===== Broken local embeds ===== */
-.callout[data-callout="gallery"] .callout-content .internal-embed.mod-empty {
+/* Task 2 spike found the real class is .mod-empty-attachment (with .file-embed, no .image-embed), not bare .mod-empty. */
+.callout[data-callout="gallery"] .callout-content .internal-embed.mod-empty-attachment {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -1262,7 +1263,7 @@ Append to `styles.css`:
 
 - [ ] **Step 4: Build and verify in vault**
 
-`npm run build` → 0. On the test note's carousel gallery, in Reading view AND Live Preview: arrows appear and page through slides; dots track scroll position and are clickable; swiping still works; moving the cursor into and out of the callout in LP re-renders it without duplicated arrows/dots (idempotency) and without console errors. Untitled galleries show no "Gallery" header; the titled one keeps its title. If the Task 2 spike showed the processor does NOT fire in LP, verify Reading view only and note the limitation in README (Task 10).
+`npm run build` → 0. On the test note's carousel gallery, in Reading view AND Live Preview: arrows appear and page through slides; dots track scroll position and are clickable; swiping still works. Per the Task 2 spike, merely moving the cursor into and out of the callout in LP does NOT rebuild the widget (the same DOM persists, so this alone can't duplicate arrows/dots) — instead, edit a line inside the callout (e.g. add then remove a character) and confirm the widget rebuilds without duplicated arrows/dots (idempotency) and without console errors. Untitled galleries show no "Gallery" header; the titled one keeps its title.
 
 - [ ] **Step 5: Commit**
 
