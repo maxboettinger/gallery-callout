@@ -70,10 +70,10 @@ body.gc-mode-masonry
 	column-gap: var(--size-4-2);
 }
 .callout[data-callout="gallery"][data-callout-metadata~="masonry"]
-	.callout-content :is(.internal-embed.image-embed, img, .gc-item),
+	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item),
 body.gc-mode-masonry
 	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="carousel"])
-	.callout-content :is(.internal-embed.image-embed, img, .gc-item) {
+	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item) {
 	break-inside: avoid;
 	width: 100%;
 	margin-bottom: var(--size-4-2);
@@ -92,10 +92,10 @@ body.gc-mode-carousel
 	padding-bottom: var(--size-2-2);
 }
 .callout[data-callout="gallery"][data-callout-metadata~="carousel"]
-	.callout-content :is(.internal-embed.image-embed, img, .gc-item),
+	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item),
 body.gc-mode-carousel
 	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	.callout-content :is(.internal-embed.image-embed, img, .gc-item) {
+	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item) {
 	flex: 0 0 100%;
 	scroll-snap-align: center;
 	display: flex;
