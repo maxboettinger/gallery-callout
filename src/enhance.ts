@@ -1,5 +1,5 @@
 import { MarkdownPostProcessorContext, MarkdownRenderChild, setIcon } from "obsidian";
-import { parseGalleryMeta } from "./options";
+import { deriveCaption, parseGalleryMeta } from "./options";
 import type { GallerySettings } from "./settings";
 
 /** Top-level gallery items: internal-embed spans and bare remote imgs (not imgs inside embeds). */
@@ -35,6 +35,7 @@ class GalleryEnhancer extends MarkdownRenderChild {
 	onload(): void {
 		try {
 			this.hideAutoTitle();
+			this.wrapWithCaptions();
 			const mode =
 				parseGalleryMeta(this.containerEl.getAttribute("data-callout-metadata")).mode ??
 				this.settings.defaultMode;
@@ -47,6 +48,22 @@ class GalleryEnhancer extends MarkdownRenderChild {
 	private hideAutoTitle(): void {
 		const inner = this.containerEl.querySelector(".callout-title-inner");
 		if (inner?.textContent?.trim() === "Gallery") this.containerEl.addClass("gc-no-title");
+	}
+
+	private wrapWithCaptions(): void {
+		const content = this.containerEl.querySelector<HTMLElement>(".callout-content");
+		if (!content) return;
+		for (const item of galleryItems(content)) {
+			if (item.parentElement?.hasClass("gc-item")) continue;
+			const alt = item.getAttribute("alt");
+			const src = item.getAttribute("src");
+			const caption = deriveCaption(alt, src);
+			if (!caption) continue;
+			const wrapper = createSpan({ cls: "gc-item" });
+			item.replaceWith(wrapper);
+			wrapper.appendChild(item);
+			wrapper.createSpan({ cls: "gc-caption", text: caption });
+		}
 	}
 
 	private buildCarouselControls(): void {
