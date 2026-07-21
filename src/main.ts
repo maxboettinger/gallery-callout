@@ -8,6 +8,7 @@ import {
 } from "./settings";
 import { deriveCaption } from "./options";
 import { Lightbox } from "./lightbox";
+import { galleryPostProcessor } from "./enhance";
 
 export default class GalleryCalloutPlugin extends Plugin {
 	settings: GallerySettings = DEFAULT_SETTINGS;
@@ -20,6 +21,7 @@ export default class GalleryCalloutPlugin extends Plugin {
 		this.register(() => clearBodyState());
 		this.register(() => this.lightbox.close());
 		this.registerDomEvent(document, "click", (evt) => this.onDocumentClick(evt));
+		this.registerMarkdownPostProcessor((el, ctx) => galleryPostProcessor(el, ctx, this.settings));
 	}
 
 	async loadSettings(): Promise<void> {
