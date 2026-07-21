@@ -285,17 +285,17 @@ body.gc-thumb-captions .callout[data-callout="gallery"] .gc-caption {
 	display: block;
 }
 
-/* Carousel items (Task 5) set flex: 0 0 100% on the same embed/img elements with higher
-   selector specificity than the .gc-item rule above, which zeroes out flex-shrink and starves
-   the caption of space (renders at 0 height). Restore shrink/grow so captioned items still fit
-   their caption inside the fixed carousel item height. */
-.callout[data-callout="gallery"][data-callout-metadata~="carousel"] .gc-item > .internal-embed.image-embed,
-.callout[data-callout="gallery"][data-callout-metadata~="carousel"] .gc-item > img,
+/* Carousel items (Task 5) set flex: 0 0 100% on the same embed/img elements, which zeroes out
+   flex-shrink and starves the caption of space (renders at 0 height). Restore shrink/grow so
+   captioned items still fit their caption inside the fixed carousel item height.
+   No !important needed: wrapping the embed/img pair in :is(), mirroring Task 5's own :is() usage,
+   makes each selector's specificity equal to :is()'s highest-specificity branch
+   (.internal-embed.image-embed, 2 classes) regardless of which alternative actually matches. That
+   ties Task 5's rule exactly — (0,6,0) on the metadata branch, (0,8,1) on the body-class branch —
+   and this block comes later in the stylesheet, so source order resolves the tie in its favor. */
+.callout[data-callout="gallery"][data-callout-metadata~="carousel"] .gc-item > :is(.internal-embed.image-embed, img),
 body.gc-mode-carousel
 	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	.gc-item > .internal-embed.image-embed,
-body.gc-mode-carousel
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	.gc-item > img {
-	flex: 1 1 auto !important;
+	.gc-item > :is(.internal-embed.image-embed, img) {
+	flex: 1 1 auto;
 }
