@@ -5,7 +5,7 @@ import type { GallerySettings } from "./settings";
 /** Top-level gallery items: internal-embed spans and bare remote imgs (not imgs inside embeds). */
 export function galleryItems(content: HTMLElement): HTMLElement[] {
 	return Array.from(content.querySelectorAll<HTMLElement>(".internal-embed, img")).filter(
-		(el) => !(el instanceof HTMLImageElement && el.closest(".internal-embed"))
+		(el) => !(el.instanceOf(HTMLImageElement) && el.closest(".internal-embed"))
 	);
 }
 

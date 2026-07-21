@@ -20,12 +20,17 @@ export default class GalleryCalloutPlugin extends Plugin {
 		applySettingsToBody(this.settings);
 		this.register(() => clearBodyState());
 		this.register(() => this.lightbox.close());
-		this.registerDomEvent(document, "click", (evt) => this.onDocumentClick(evt));
+		// Capture phase: must run before Obsidian's own delegated img/video click
+		// handler (registered on the preview container in the bubble phase), which
+		// opens its native mobile-image-viewer on mobile whenever the event reaches
+		// it undisturbed. Intercepting in capture lets us stopPropagation() first.
+		this.registerDomEvent(document, "click", (evt) => this.onDocumentClick(evt), { capture: true });
 		this.registerMarkdownPostProcessor((el, ctx) => galleryPostProcessor(el, ctx, this.settings));
 	}
 
 	async loadSettings(): Promise<void> {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		const data = (await this.loadData()) as Partial<GallerySettings> | null;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
 	}
 
 	async saveSettings(): Promise<void> {

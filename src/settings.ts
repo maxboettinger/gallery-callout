@@ -73,7 +73,6 @@ export class GallerySettingTab extends PluginSettingTab {
 			.addSlider((s) =>
 				s
 					.setLimits(2, 6, 1)
-					.setDynamicTooltip()
 					.setValue(this.plugin.settings.defaultColumns)
 					.onChange(async (value) => {
 						this.plugin.settings.defaultColumns = value;
