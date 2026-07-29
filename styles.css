@@ -299,3 +299,16 @@ body.gc-mode-carousel
 	.gc-item > :is(.internal-embed.image-embed, img) {
 	flex: 1 1 auto;
 }
+
+/* ===== Settings tab: "How to use" help ===== */
+.gc-settings-help p {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+.gc-settings-help pre {
+	padding: var(--size-4-2) var(--size-4-3);
+	background-color: var(--background-secondary);
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-small);
+	overflow-x: auto;
+}

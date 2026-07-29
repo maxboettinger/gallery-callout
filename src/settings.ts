@@ -110,5 +110,28 @@ export class GallerySettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				})
 			);
+
+		new Setting(containerEl).setName("How to use").setHeading();
+		const help = containerEl.createDiv({ cls: "gc-settings-help" });
+		help.createEl("p", {
+			text:
+				"A gallery is a normal callout of type \"gallery\" filled with ordinary image embeds. " +
+				"Optional space-separated tokens after the | set the layout per callout: a mode " +
+				"(grid, masonry or carousel), a column count (2–6) and a thumbnail height (short, " +
+				"medium or tall). Tokens you omit fall back to the defaults above.",
+		});
+		help.createEl("pre", {
+			text:
+				"> [!gallery|masonry 3]\n" +
+				"> ![[photo-1.png]]\n" +
+				"> ![[photo-2.png|A caption]]\n" +
+				"> ![](https://example.com/photo.jpg)",
+		});
+		help.createEl("p", {
+			text:
+				"The \"Insert gallery\" command scaffolds an empty gallery at the cursor, and " +
+				"\"Turn selected images into gallery\" wraps the image embeds in the current " +
+				"selection into one.",
+		});
 	}
 }

@@ -56,6 +56,13 @@ Examples:
 
 An untitled `> [!gallery]` callout normally renders with an auto-generated **"Gallery"** title from Obsidian's own callout system; this plugin hides that specific auto-title (see [Known limitations](#known-limitations)). Give the callout an explicit title (`> [!gallery] Trip photos`) and it's shown as normal.
 
+## Commands
+
+Two commands in the command palette (both work in the editor):
+
+- **Insert gallery** — inserts an empty `> [!gallery]` scaffold at the cursor (breaking the line first if the cursor is mid-line) and leaves the cursor on the first embed line, ready to type `![[`.
+- **Turn selected images into gallery** — wraps the image embeds found in the current selection into a default gallery callout, one per line, keeping each embed (and its `|caption`) verbatim. Only image embeds are taken: `![[...]]` wiki embeds with an image extension and `![](...)` markdown images; note/PDF embeds and any other selected text are dropped. The command only appears when the selection actually contains at least one image embed.
+
 ## Captions
 
 A thumbnail's caption comes from the embed's alt/display text — `![[file.png|A caption for this one]]` or a remote image's alt text. If you don't give an embed a display-text caption, Obsidian auto-fills the alt with the filename; Gallery Callout detects and suppresses that echo so bare embeds don't show their own filename as a fake caption. Captions are hidden under thumbnails by default — turn on **Captions under thumbnails** in settings to show them. That setting only affects thumbnails: the lightbox always shows an image's caption (when it has one) regardless of this setting. Broken/unresolved local embeds render as a compact "could not be found" chip instead of a caption or image.
@@ -87,6 +94,8 @@ Click any thumbnail to open it full-size:
 | Default thumbnail height | Medium | Used by grid/carousel callouts that don't specify a height token. |
 | Captions under thumbnails | Off | Applies live — no reload needed. |
 | Open lightbox on click | On | Applies live — no reload needed. |
+
+The settings tab ends with a short **How to use** section — the token syntax and an example, so you don't need this README open while writing.
 
 Masonry, another layout example, for comparison:
 

@@ -1,4 +1,5 @@
-import { Plugin } from "obsidian";
+import { Editor, Plugin } from "obsidian";
+import { buildGalleryCallout, extractImageEmbeds, GALLERY_SCAFFOLD } from "./insert";
 import {
 	applySettingsToBody,
 	clearBodyState,
@@ -30,6 +31,29 @@ export default class GalleryCalloutPlugin extends Plugin {
 		// it undisturbed. Intercepting in capture lets us stopPropagation() first.
 		this.registerDomEvent(document, "click", (evt) => this.onDocumentClick(evt), { capture: true });
 		this.registerMarkdownPostProcessor((el, ctx) => galleryPostProcessor(el, ctx, this.settings));
+
+		this.addCommand({
+			id: "insert-gallery",
+			name: "Insert gallery",
+			editorCallback: (editor: Editor) => {
+				const cursor = editor.getCursor();
+				// Callouts must start at a line start; break the line first when mid-line.
+				const prefix = cursor.ch > 0 ? "\n" : "";
+				editor.replaceRange(prefix + GALLERY_SCAFFOLD, cursor);
+				editor.setCursor({ line: cursor.line + (prefix ? 2 : 1), ch: 2 });
+			},
+		});
+
+		this.addCommand({
+			id: "selection-to-gallery",
+			name: "Turn selected images into gallery",
+			editorCheckCallback: (checking: boolean, editor: Editor) => {
+				const embeds = extractImageEmbeds(editor.getSelection());
+				if (embeds.length === 0) return false;
+				if (!checking) editor.replaceSelection(buildGalleryCallout(embeds));
+				return true;
+			},
+		});
 	}
 
 	async loadSettings(): Promise<void> {
