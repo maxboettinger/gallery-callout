@@ -114,6 +114,23 @@ body.gc-mode-carousel
 	object-fit: contain;
 }
 
+/* ===== Lightbox click affordance =====
+   Only while the lightbox setting is on (body.gc-lightbox-enabled, published by
+   applySettingsToBody) — advertising a click that does nothing would mislead.
+   Hover lift is gated behind (hover: hover) to avoid sticky states on touch;
+   no transforms, since masonry/carousel item boxes clip via overflow:hidden. */
+body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img {
+	cursor: zoom-in;
+}
+@media (hover: hover) {
+	body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img {
+		transition: filter 150ms ease;
+	}
+	body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img:hover {
+		filter: brightness(1.08);
+	}
+}
+
 /* ===== Broken local embeds ===== */
 /* Task 2 spike found the real class is .mod-empty-attachment (with .file-embed, no .image-embed), not bare .mod-empty. */
 .callout[data-callout="gallery"] .callout-content .internal-embed.mod-empty-attachment {
