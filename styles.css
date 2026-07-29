@@ -210,14 +210,13 @@ body.gc-mode-carousel
 .callout[data-callout="gallery"].gc-no-title > .callout-title {
 	display: none;
 }
-/* Hiding the title removes the headroom that themes relying on title padding provide:
-   the default theme pads the .callout box itself (padding-top: var(--size-4-3)), but
-   themes that zero .callout padding and pad .callout-title/.callout-content instead
-   leave only the content's small top padding once the title is gone, so images nearly
-   touch the top edge. Restoring the default-theme value here is a no-op on the default
-   theme and gives padded-title themes their headroom back. */
-.callout[data-callout="gallery"].gc-no-title {
-	padding-top: var(--size-4-3);
+/* Titleless headroom correction under padded-title themes. The value is measured per
+   theme by applyTitlelessPadState (see enhance.ts for the full why: LP clones rendered
+   callout DOM, so body-level state is the only reliable carrier). Gated behind the
+   body class so an unset var can never collapse padding-top to 0 (an undefined var()
+   without fallback computes to unset/0, not "ignored"). */
+body.gc-titleless-pad .callout[data-callout="gallery"].gc-no-title > .callout-content {
+	padding-top: var(--gc-titleless-pad-top, 0px);
 }
 .callout[data-callout="gallery"] .gc-nav {
 	position: absolute;

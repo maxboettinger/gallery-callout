@@ -1,5 +1,5 @@
 import { MarkdownPostProcessorContext, MarkdownRenderChild, setIcon } from "obsidian";
-import { deriveCaption, parseGalleryMeta } from "./options";
+import { balancedPaddingTop, deriveCaption, parseGalleryMeta } from "./options";
 import type { GallerySettings } from "./settings";
 
 /** Top-level gallery items: internal-embed spans and bare remote imgs (not imgs inside embeds). */
@@ -39,6 +39,37 @@ function unenhanceCallout(callout: HTMLElement): void {
 		else wrapper.remove();
 	}
 	callout.removeClass("gc-no-title", "gc-enhanced");
+}
+
+/** Themes that pad .callout-title/.callout-content instead of the .callout box (e.g.
+ *  Primary's card design) lose their headroom when the title is hidden — the content's
+ *  top padding is tuned to sit under a visible title band. No pure-CSS fix exists (the
+ *  needed value is the content's themed side padding, which CSS cannot read), and
+ *  per-callout inline styles don't survive Live Preview's DOM cloning of rendered
+ *  callout widgets. So: measure the theme once via a hidden probe callout and publish
+ *  the corrected value as body-level state (var + gate class) for a stylesheet rule to
+ *  consume — classes/vars on body reach clones too. On the default theme the content
+ *  padding is 0 on all sides (the .callout box carries the padding), so no correction
+ *  is published and the rule stays inert. Call on plugin load and on "css-change". */
+export function applyTitlelessPadState(): void {
+	const probe = document.body.createDiv({ cls: "markdown-rendered" });
+	probe.setCssStyles({ position: "absolute", visibility: "hidden", pointerEvents: "none" });
+	const callout = probe.createDiv({ cls: "callout", attr: { "data-callout": "gallery" } });
+	const content = callout.createDiv({ cls: "callout-content" });
+	const style = getComputedStyle(content);
+	const pad = balancedPaddingTop(parseFloat(style.paddingTop), parseFloat(style.paddingLeft));
+	probe.remove();
+	if (pad !== null) {
+		document.body.style.setProperty("--gc-titleless-pad-top", `${pad}px`);
+		document.body.classList.add("gc-titleless-pad");
+	} else {
+		clearTitlelessPadState();
+	}
+}
+
+export function clearTitlelessPadState(): void {
+	document.body.style.removeProperty("--gc-titleless-pad-top");
+	document.body.classList.remove("gc-titleless-pad");
 }
 
 /** Strip all enhancement DOM from every rendered gallery callout (plugin disable/unload).

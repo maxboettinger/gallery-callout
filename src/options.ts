@@ -34,6 +34,16 @@ export function parseGalleryMeta(meta: string | null | undefined): GalleryOption
 	return opts;
 }
 
+/** Hiding a callout's title removes the headroom that themes which pad the title bar
+ *  (rather than the .callout box) rely on, leaving content cramped against the top
+ *  edge. Given the content's computed top and side padding (px), returns the top
+ *  padding that restores symmetry, or null when no correction is needed. NaN inputs
+ *  (detached DOM yields unparsable computed styles) return null. */
+export function balancedPaddingTop(top: number, left: number): number | null {
+	if (!Number.isFinite(top) || !Number.isFinite(left)) return null;
+	return top < left ? left : null;
+}
+
 /** Returns a human caption, or "" when alt is just the filename/url echo Obsidian auto-fills. */
 export function deriveCaption(alt: string | null, src: string | null): string {
 	const caption = alt?.trim() ?? "";

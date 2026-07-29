@@ -32,6 +32,8 @@ Releases: pushing a git tag triggers `.github/workflows/release.yml`, which buil
 - `options.ts` — pure functions (token parsing, caption derivation). Like `insert.ts`, kept DOM-free so it stays testable without mocking Obsidian — new pure logic belongs in one of these.
 - `settings.ts` — settings interface, body-state application, settings tab.
 
+**Live Preview clones rendered callout DOM (critical trap):** classes and attributes added by the post-processor survive the clone, but element references, event listeners, and later inline-style writes on the enhancer's original elements do NOT reach the visible clone. Never fix rendering issues by writing inline styles from a `MarkdownRenderChild` after load — publish body-level state (class + CSS variable) and let the stylesheet apply it, as `applyTitlelessPadState()` (`src/enhance.ts`) does for titleless-gallery padding under padded-title themes (measured via a hidden probe, re-measured on the workspace `css-change` event).
+
 **Cleanup contract (easy to get wrong):** `MarkdownRenderChild.onunload` fires only on DOM detachment (note close / re-render), *not* on plugin disable. So teardown is two-tier: `unenhanceCallout()` handles one callout on detach, and `cleanupEnhancedGalleries()` sweeps every open note on plugin unload (registered in `main.ts` `onload`). Any new DOM the enhancer creates, or class it adds, must be undone in `unenhanceCallout()`, or disabling the plugin leaves orphaned unstyled DOM in open notes.
 
 ## Notes
