@@ -19,6 +19,6 @@ export default [
 		rules: { "@typescript-eslint/no-deprecated": "off" },
 	},
 	{
-		ignores: ["main.js", "node_modules/**", "*.mjs", "eslint.config.js"],
+		ignores: ["main.js", "node_modules/**", "*.mjs"],
 	},
 ];

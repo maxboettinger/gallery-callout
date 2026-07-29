@@ -1,5 +1,8 @@
 # Gallery Callout
 
+[![GitHub release](https://img.shields.io/github/v/release/maxboettinger/gallery-callout?sort=semver)](https://github.com/maxboettinger/gallery-callout/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Turn a callout of ordinary image embeds into a **grid**, **masonry**, or **carousel** gallery with a click-to-zoom lightbox — no special syntax beyond a normal `> [!gallery]` callout full of `![[...]]` and `![](...)` embeds.
 
 ![Grid gallery in Reading view, with a broken embed rendered as a compact chip](docs/img/grid-reading-view.png)
@@ -10,11 +13,19 @@ Write a callout whose type is `gallery` and fill it with image embeds — local 
 
 ## Install
 
-Not yet on the community plugin list. Install via [BRAT](https://github.com/TfTHacker/obsidian42-brat) (Beta Reviewer's Auto-update Tool):
+Not yet on the community plugin list (submission pending). Until then:
+
+**Via [BRAT](https://github.com/TfTHacker/obsidian42-brat)** (recommended — auto-updates):
 
 1. Install **BRAT** from Community Plugins if you don't already have it.
 2. In BRAT's settings, **Add Beta Plugin** → enter `maxboettinger/gallery-callout`.
 3. Enable **Gallery Callout** in Settings → Community plugins.
+
+**Manually:**
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/maxboettinger/gallery-callout/releases/latest).
+2. Put them in `<vault>/.obsidian/plugins/gallery-callout/`.
+3. Reload Obsidian and enable **Gallery Callout** in Settings → Community plugins.
 
 ## Syntax
 
@@ -73,6 +84,7 @@ Click any thumbnail to open it full-size:
 
 ![Lightbox open on an image, showing its caption, the image counter, and prev/next arrows](docs/img/lightbox-caption.png)
 
+- Thumbnails show a **zoom-in cursor** (and a subtle hover highlight on devices with a pointer) while the lightbox is enabled, so it's visible that they're clickable.
 - **Click** a thumbnail to open, **click the backdrop** or the **×** to close, **Esc** also closes.
 - **←/→** or the on-screen arrows step through the gallery's images, wrapping around at both ends.
 - A **counter** (`2 / 5`) is shown for multi-image galleries; single-image galleries hide the counter and arrows.
@@ -114,7 +126,28 @@ Works in **Reading view**, **Live Preview**, and **on mobile** (`isDesktopOnly: 
 - **"Gallery" auto-title heuristic.** Obsidian auto-fills the title of an untitled `> [!gallery]` callout with the capitalized callout type, i.e. exactly `"Gallery"`. This plugin hides that title using a simple exact-string match (`callout-title-inner` text === `"Gallery"`) rather than tracking whether you actually typed a title. In the extremely unlikely case you deliberately title a gallery exactly `Gallery`, it will also be hidden.
 - **Masonry ignores the height token.** `short`/`medium`/`tall` only affects grid and carousel thumbnail rows; masonry always sizes each item by its own aspect ratio at 100% column width.
 - Only tested against Obsidian's built-in image embed rendering; other community plugins that alter embed markup may not be recognized as gallery items.
-- **Pop-out windows aren't fully supported yet.** Default-mode layout (the plugin's Default layout setting, applied via a `body` class) and the lightbox only work in the main window. Galleries with an explicit mode token (e.g. `> [!gallery|grid]`) still render their layout correctly in a pop-out, since that's driven by the callout's own attributes rather than the main window's `body` class.
+- **Pop-out windows aren't fully supported yet.** Default-mode layout (the plugin's Default layout setting, applied via a `body` class) and the lightbox only work in the main window. Galleries with an explicit mode token (e.g. `> [!gallery|grid]`) render their layout correctly in a pop-out, and carousel prev/next buttons and paging dots work there too.
+- **Carousel paging is instant, not animated.** The browser engine cancels smooth programmatic scrolling on scroll-snap carousels, so the prev/next buttons and dots jump directly to the target image. Touch/trackpad swiping still animates natively.
+
+## Development
+
+The repo root is itself the plugin folder — clone it straight into a (dev) vault:
+
+```bash
+cd <vault>/.obsidian/plugins/
+git clone https://github.com/maxboettinger/gallery-callout.git
+cd gallery-callout
+npm install
+npm run dev     # esbuild watch mode
+```
+
+Reload the plugin in Obsidian after a rebuild to pick up changes. Other scripts:
+
+- `npm run build` — typecheck + production bundle
+- `npm test` — unit tests (vitest) for the pure token/caption/insert logic
+- `npm run lint` — eslint with [`eslint-plugin-obsidianmd`](https://github.com/obsidianmd/eslint-plugin-obsidianmd)
+
+The plugin is deliberately CSS-first (see [How it works](#how-it-works)); layout changes usually belong in `styles.css`, not TypeScript. Issues and pull requests welcome.
 
 ## Privacy
 

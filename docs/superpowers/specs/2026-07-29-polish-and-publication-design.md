@@ -46,6 +46,16 @@ listener is likewise bound to the original `.callout-content`).
 test note in Live Preview, drive real clicks on the nav buttons (CDP), confirm scroll
 position and dot state change; regression-check Reading view.
 
+**Found during verification (deeper root cause):** Chromium cancels *smooth* programmatic
+scrolling on `scroll-snap-type: mandatory` containers outright — the buttons never
+scrolled even where their handlers survived cloning. Paging is therefore instant (the
+mandatory snap settles the exact position), the active dot is updated synchronously in
+the click handler, and a delegated `scrollend` listener (plus `scroll`) keeps dots in
+sync for user swipes. Also fixed: the affordance body class was renamed
+`gc-lightbox-enabled` after `gc-lightbox` collided with the lightbox overlay's own class
+(body picked up the overlay's `position: fixed` styling and the overlay's
+click-inside-lightbox guard matched every click, blocking the lightbox entirely).
+
 ## 3. Declarative settings tab (`getSettingDefinitions`)
 
 `eslint-plugin-obsidianmd` warns the tab won't appear in Obsidian 1.13+ settings search.
@@ -55,9 +65,11 @@ property names, plus a "How to use" group whose help block is a `render` item re
 `gc-settings-help` styling). Override `setControlValue` to write the setting and call
 `plugin.saveSettings()` so body-level state still applies live.
 
-**Consequence:** `minAppVersion` bumps `1.6.0` → `1.13.0` (the declarative renderer is the
-only render path). Acceptable for a plugin that has never shipped publicly; current
-Obsidian is 1.13.x.
+**Consequence (revised during implementation):** the public Obsidian build in the dev
+vault is still 1.12.4 — the declarative renderer hasn't shipped to everyone. So instead
+of bumping `minAppVersion`, `display()` stays overridden: on 1.13+ it defers to
+`super.display()` (declarative), on older versions it falls back to a small imperative
+walk over the same definitions. `minAppVersion` remains `1.6.0`.
 
 ## 4. Publication prep
 
