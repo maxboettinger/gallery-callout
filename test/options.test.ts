@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balancedPadding, deriveCaption, parseGalleryMeta } from "../src/options";
+import { balancedPadding, carouselIndex, deriveCaption, parseGalleryMeta } from "../src/options";
 
 describe("balancedPadding", () => {
 	it("returns the side padding when the top padding is smaller", () => {
@@ -50,6 +50,23 @@ describe("parseGalleryMeta", () => {
 		expect(parseGalleryMeta("carousel grid").mode).toBe("carousel");
 		expect(parseGalleryMeta("grid masonry").mode).toBe("masonry");
 		expect(parseGalleryMeta("carousel masonry grid").mode).toBe("carousel");
+	});
+});
+
+describe("carouselIndex", () => {
+	it("maps a scroll offset to the nearest page index", () => {
+		expect(carouselIndex(0, 400)).toBe(0);
+		expect(carouselIndex(400, 400)).toBe(1);
+		expect(carouselIndex(1200, 400)).toBe(3);
+	});
+
+	it("rounds to the nearest page mid-scroll", () => {
+		expect(carouselIndex(190, 400)).toBe(0);
+		expect(carouselIndex(210, 400)).toBe(1);
+	});
+
+	it("is safe against a zero-width viewport (hidden/detached content)", () => {
+		expect(carouselIndex(500, 0)).toBe(0);
 	});
 });
 

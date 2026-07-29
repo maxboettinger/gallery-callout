@@ -1,5 +1,5 @@
 import { MarkdownPostProcessorContext, MarkdownRenderChild, setIcon } from "obsidian";
-import { balancedPadding, deriveCaption, parseGalleryMeta } from "./options";
+import { balancedPadding, carouselIndex, deriveCaption, parseGalleryMeta } from "./options";
 import type { GallerySettings } from "./settings";
 
 /** Top-level gallery items: internal-embed spans and bare remote imgs (not imgs inside embeds). */
@@ -95,6 +95,50 @@ export function cleanupEnhancedGalleries(): void {
 	}
 }
 
+/** Delegated handler for carousel prev/next buttons and paging dots. Registered on each
+ *  window's document in the capture phase (see main.ts) rather than on the buttons
+ *  themselves: Live Preview clones rendered callout DOM, and clones keep classes and
+ *  attributes but NOT event listeners, so per-element handlers go dead on the visible
+ *  copy. Delegation keys off classes alone, which survive the clone. Returns true when
+ *  the click was a carousel control (callers stop further handling). */
+export function handleCarouselControlClick(evt: MouseEvent): boolean {
+	const target = evt.target instanceof Element ? evt.target : null;
+	const btn = target?.closest<HTMLElement>(".gc-nav, .gc-dot") ?? null;
+	const callout = btn?.closest<HTMLElement>('.callout[data-callout="gallery"]') ?? null;
+	const content = callout?.querySelector<HTMLElement>(".callout-content");
+	if (!btn || !callout || !content) return false;
+	evt.preventDefault();
+	evt.stopPropagation();
+	const dots = Array.from(callout.querySelectorAll<HTMLElement>(".gc-dot"));
+	const index = btn.hasClass("gc-dot")
+		? dots.indexOf(btn)
+		: carouselIndex(content.scrollLeft, content.clientWidth) + (btn.hasClass("gc-prev") ? -1 : 1);
+	const clamped = Math.min(Math.max(index, 0), Math.max(dots.length - 1, 0));
+	// Instant (non-smooth) scroll: Chromium cancels smooth programmatic scrolling on
+	// scroll-snap-type: mandatory containers (the position never changes), so smooth
+	// paging here silently did nothing. The instant jump lands near the target and the
+	// mandatory snap settles it on the exact item. Dots are updated synchronously too —
+	// scroll events for programmatic jumps aren't reliably observable, and the target
+	// index is already known here anyway.
+	content.scrollTo({ left: clamped * content.clientWidth });
+	dots.forEach((dot, i) => dot.toggleClass("gc-active", i === clamped));
+	return true;
+}
+
+/** Delegated scroll handler that keeps a carousel's paging dots in sync. Same
+ *  clone-survival reasoning as handleCarouselControlClick; scroll events don't bubble,
+ *  so the document-level listener must be registered with capture: true. */
+export function updateCarouselDots(evt: Event): void {
+	const content = evt.target;
+	if (!(content instanceof HTMLElement) || !content.hasClass("callout-content")) return;
+	const callout = content.closest<HTMLElement>('.callout[data-callout="gallery"]');
+	if (!callout) return;
+	const dots = callout.querySelectorAll<HTMLElement>(".gc-dot");
+	if (dots.length === 0) return;
+	const active = carouselIndex(content.scrollLeft, content.clientWidth);
+	dots.forEach((dot, i) => dot.toggleClass("gc-active", i === active));
+}
+
 class GalleryEnhancer extends MarkdownRenderChild {
 	constructor(
 		containerEl: HTMLElement,
@@ -116,12 +160,11 @@ class GalleryEnhancer extends MarkdownRenderChild {
 		}
 	}
 
-	// registerDomEvent listeners (nav buttons, dots, carousel scroll) are auto-cleaned by
-	// MarkdownRenderChild/Component on unload; everything else we created by hand (nav
-	// buttons, dots container, caption wrappers, and the classes below) has to be undone
-	// here, or disabling/reloading the plugin leaves orphaned unstyled DOM behind. This
-	// only fires on DOM detachment (note close / re-render), not on plugin disable — see
-	// cleanupEnhancedGalleries for the plugin-level sweep that covers that case.
+	// Everything this enhancer created by hand (nav buttons, dots container, caption
+	// wrappers, and the classes below) has to be undone here, or disabling/reloading the
+	// plugin leaves orphaned unstyled DOM behind. This only fires on DOM detachment
+	// (note close / re-render), not on plugin disable — see cleanupEnhancedGalleries for
+	// the plugin-level sweep that covers that case.
 	onunload(): void {
 		try {
 			unenhanceCallout(this.containerEl);
@@ -173,33 +216,16 @@ class GalleryEnhancer extends MarkdownRenderChild {
 		});
 		setIcon(next, "chevron-right");
 
+		// No listeners here — clicks and scroll-sync are handled by the delegated
+		// document-level handlers above, so the controls also work on Live Preview's
+		// cloned copies of this DOM (clones don't carry element listeners).
 		const dotsEl = this.containerEl.createDiv({ cls: "gc-dots" });
-		const dots: HTMLElement[] = [];
 		for (let i = 0; i < count; i++) {
 			const dot = dotsEl.createEl("button", {
 				cls: "gc-dot",
 				attr: { "aria-label": `Go to image ${i + 1}` },
 			});
-			this.registerDomEvent(dot, "click", () =>
-				content.scrollTo({ left: i * content.clientWidth, behavior: "smooth" })
-			);
-			dots.push(dot);
+			if (i === 0) dot.addClass("gc-active");
 		}
-
-		const currentIndex = (): number =>
-			Math.round(content.scrollLeft / Math.max(1, content.clientWidth));
-		const updateDots = (): void => {
-			const i = currentIndex();
-			dots.forEach((dot, di) => dot.toggleClass("gc-active", di === i));
-		};
-		updateDots();
-
-		this.registerDomEvent(prev, "click", () =>
-			content.scrollBy({ left: -content.clientWidth, behavior: "smooth" })
-		);
-		this.registerDomEvent(next, "click", () =>
-			content.scrollBy({ left: content.clientWidth, behavior: "smooth" })
-		);
-		this.registerDomEvent(content, "scroll", updateDots);
 	}
 }

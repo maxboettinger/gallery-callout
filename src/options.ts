@@ -45,6 +45,13 @@ export function balancedPadding(edge: number, side: number): number | null {
 	return edge < side ? side : null;
 }
 
+/** Nearest carousel page index for a scroll offset. A non-positive viewport width
+ *  (hidden or detached content) yields 0 rather than a division blow-up. */
+export function carouselIndex(scrollLeft: number, viewportWidth: number): number {
+	if (viewportWidth <= 0) return 0;
+	return Math.round(scrollLeft / viewportWidth);
+}
+
 /** Returns a human caption, or "" when alt is just the filename/url echo Obsidian auto-fills. */
 export function deriveCaption(alt: string | null, src: string | null): string {
 	const caption = alt?.trim() ?? "";

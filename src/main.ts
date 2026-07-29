@@ -14,6 +14,8 @@ import {
 	cleanupEnhancedGalleries,
 	clearGalleryPadState,
 	galleryPostProcessor,
+	handleCarouselControlClick,
+	updateCarouselDots,
 } from "./enhance";
 
 export default class GalleryCalloutPlugin extends Plugin {
@@ -38,6 +40,27 @@ export default class GalleryCalloutPlugin extends Plugin {
 		// opens its native mobile-image-viewer on mobile whenever the event reaches
 		// it undisturbed. Intercepting in capture lets us stopPropagation() first.
 		this.registerDomEvent(document, "click", (evt) => this.onDocumentClick(evt), { capture: true });
+		// Carousel dot sync is also delegated (scroll doesn't bubble → capture).
+		// "scrollend" too: the last "scroll" event can fire mid-snap-animation, leaving
+		// the active dot one step behind; scrollend reports the settled position.
+		this.registerDomEvent(document, "scroll", (evt) => updateCarouselDots(evt), { capture: true });
+		this.registerDomEvent(document, "scrollend", (evt) => updateCarouselDots(evt), { capture: true });
+		// Pop-out windows get the carousel handlers too (their DOM never sees main-window
+		// listeners). The lightbox stays main-window-only — its overlay is built on the
+		// main document.body — which is the documented pop-out limitation.
+		this.registerEvent(
+			this.app.workspace.on("window-open", (ww) => {
+				this.registerDomEvent(ww.doc, "click", (evt) => handleCarouselControlClick(evt), {
+					capture: true,
+				});
+				this.registerDomEvent(ww.doc, "scroll", (evt) => updateCarouselDots(evt), {
+					capture: true,
+				});
+				this.registerDomEvent(ww.doc, "scrollend", (evt) => updateCarouselDots(evt), {
+					capture: true,
+				});
+			})
+		);
 		this.registerMarkdownPostProcessor((el, ctx) => galleryPostProcessor(el, ctx, this.settings));
 
 		this.addCommand({
@@ -75,6 +98,7 @@ export default class GalleryCalloutPlugin extends Plugin {
 	}
 
 	private onDocumentClick(evt: MouseEvent): void {
+		if (handleCarouselControlClick(evt)) return;
 		if (!this.settings.lightbox) return;
 		const target = evt.target;
 		if (!(target instanceof HTMLImageElement)) return;
