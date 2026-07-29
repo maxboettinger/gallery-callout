@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { balancedPaddingTop, deriveCaption, parseGalleryMeta } from "../src/options";
+import { balancedPadding, deriveCaption, parseGalleryMeta } from "../src/options";
 
-describe("balancedPaddingTop", () => {
+describe("balancedPadding", () => {
 	it("returns the side padding when the top padding is smaller", () => {
-		expect(balancedPaddingTop(4, 16)).toBe(16);
-		expect(balancedPaddingTop(0, 12)).toBe(12);
+		expect(balancedPadding(4, 16)).toBe(16);
+		expect(balancedPadding(0, 12)).toBe(12);
 	});
 
 	it("returns null when the top padding is already sufficient", () => {
-		expect(balancedPaddingTop(16, 16)).toBeNull();
-		expect(balancedPaddingTop(20, 16)).toBeNull();
-		expect(balancedPaddingTop(0, 0)).toBeNull();
+		expect(balancedPadding(16, 16)).toBeNull();
+		expect(balancedPadding(20, 16)).toBeNull();
+		expect(balancedPadding(0, 0)).toBeNull();
 	});
 
 	it("returns null for unparsable computed values (detached DOM)", () => {
-		expect(balancedPaddingTop(NaN, 16)).toBeNull();
-		expect(balancedPaddingTop(4, NaN)).toBeNull();
+		expect(balancedPadding(NaN, 16)).toBeNull();
+		expect(balancedPadding(4, NaN)).toBeNull();
 	});
 });
 

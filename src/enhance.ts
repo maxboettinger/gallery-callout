@@ -1,5 +1,5 @@
 import { MarkdownPostProcessorContext, MarkdownRenderChild, setIcon } from "obsidian";
-import { balancedPaddingTop, deriveCaption, parseGalleryMeta } from "./options";
+import { balancedPadding, deriveCaption, parseGalleryMeta } from "./options";
 import type { GallerySettings } from "./settings";
 
 /** Top-level gallery items: internal-embed spans and bare remote imgs (not imgs inside embeds). */
@@ -41,35 +41,46 @@ function unenhanceCallout(callout: HTMLElement): void {
 	callout.removeClass("gc-no-title", "gc-enhanced");
 }
 
-/** Themes that pad .callout-title/.callout-content instead of the .callout box (e.g.
- *  Primary's card design) lose their headroom when the title is hidden — the content's
- *  top padding is tuned to sit under a visible title band. No pure-CSS fix exists (the
- *  needed value is the content's themed side padding, which CSS cannot read), and
- *  per-callout inline styles don't survive Live Preview's DOM cloning of rendered
- *  callout widgets. So: measure the theme once via a hidden probe callout and publish
- *  the corrected value as body-level state (var + gate class) for a stylesheet rule to
- *  consume — classes/vars on body reach clones too. On the default theme the content
- *  padding is 0 on all sides (the .callout box carries the padding), so no correction
- *  is published and the rule stays inert. Call on plugin load and on "css-change". */
-export function applyTitlelessPadState(): void {
+/** Themes may give callout content asymmetric padding that reads as cramped next to
+ *  hard-edged images: the top is tuned to sit under a visible title band (which the
+ *  plugin hides for auto-titled galleries), and the bottom can be reduced for effects
+ *  like Primary's raised-edge shadow. No pure-CSS fix exists (the needed value is the
+ *  content's themed side padding, which CSS cannot read), and per-callout inline styles
+ *  don't survive Live Preview's DOM cloning of rendered callout widgets. So: measure
+ *  the theme once via a hidden probe callout and publish corrections as body-level
+ *  state (var + gate class per edge) for stylesheet rules to consume — classes/vars on
+ *  body reach clones too. The top correction applies only to titleless galleries (a
+ *  visible title band provides the headroom); the bottom one to all galleries. On the
+ *  default theme the content padding is 0 on all sides (the .callout box carries the
+ *  padding), so no corrections are published and the rules stay inert. Call on plugin
+ *  load and on "css-change". */
+export function applyGalleryPadState(): void {
 	const probe = document.body.createDiv({ cls: "markdown-rendered" });
 	probe.setCssStyles({ position: "absolute", visibility: "hidden", pointerEvents: "none" });
 	const callout = probe.createDiv({ cls: "callout", attr: { "data-callout": "gallery" } });
 	const content = callout.createDiv({ cls: "callout-content" });
 	const style = getComputedStyle(content);
-	const pad = balancedPaddingTop(parseFloat(style.paddingTop), parseFloat(style.paddingLeft));
+	const side = parseFloat(style.paddingLeft);
+	const top = balancedPadding(parseFloat(style.paddingTop), side);
+	const bottom = balancedPadding(parseFloat(style.paddingBottom), side);
 	probe.remove();
-	if (pad !== null) {
-		document.body.style.setProperty("--gc-titleless-pad-top", `${pad}px`);
-		document.body.classList.add("gc-titleless-pad");
-	} else {
-		clearTitlelessPadState();
-	}
+	setEdgeState("gc-titleless-pad", "--gc-titleless-pad-top", top);
+	setEdgeState("gc-pad-bottom", "--gc-pad-bottom", bottom);
 }
 
-export function clearTitlelessPadState(): void {
-	document.body.style.removeProperty("--gc-titleless-pad-top");
-	document.body.classList.remove("gc-titleless-pad");
+export function clearGalleryPadState(): void {
+	setEdgeState("gc-titleless-pad", "--gc-titleless-pad-top", null);
+	setEdgeState("gc-pad-bottom", "--gc-pad-bottom", null);
+}
+
+function setEdgeState(cls: string, cssVar: string, pad: number | null): void {
+	if (pad !== null) {
+		document.body.style.setProperty(cssVar, `${pad}px`);
+		document.body.classList.add(cls);
+	} else {
+		document.body.style.removeProperty(cssVar);
+		document.body.classList.remove(cls);
+	}
 }
 
 /** Strip all enhancement DOM from every rendered gallery callout (plugin disable/unload).

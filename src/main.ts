@@ -10,9 +10,9 @@ import {
 import { deriveCaption } from "./options";
 import { Lightbox } from "./lightbox";
 import {
-	applyTitlelessPadState,
+	applyGalleryPadState,
 	cleanupEnhancedGalleries,
-	clearTitlelessPadState,
+	clearGalleryPadState,
 	galleryPostProcessor,
 } from "./enhance";
 
@@ -30,9 +30,9 @@ export default class GalleryCalloutPlugin extends Plugin {
 		// on plugin disable, so this plugin-level sweep is needed to avoid leaving orphaned
 		// nav buttons, dots, item wrappers, and marker classes in still-open notes.
 		this.register(() => cleanupEnhancedGalleries());
-		applyTitlelessPadState();
-		this.registerEvent(this.app.workspace.on("css-change", () => applyTitlelessPadState()));
-		this.register(() => clearTitlelessPadState());
+		applyGalleryPadState();
+		this.registerEvent(this.app.workspace.on("css-change", () => applyGalleryPadState()));
+		this.register(() => clearGalleryPadState());
 		// Capture phase: must run before Obsidian's own delegated img/video click
 		// handler (registered on the preview container in the bubble phase), which
 		// opens its native mobile-image-viewer on mobile whenever the event reaches

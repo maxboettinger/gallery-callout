@@ -210,13 +210,23 @@ body.gc-mode-carousel
 .callout[data-callout="gallery"].gc-no-title > .callout-title {
 	display: none;
 }
-/* Titleless headroom correction under padded-title themes. The value is measured per
-   theme by applyTitlelessPadState (see enhance.ts for the full why: LP clones rendered
-   callout DOM, so body-level state is the only reliable carrier). Gated behind the
-   body class so an unset var can never collapse padding-top to 0 (an undefined var()
-   without fallback computes to unset/0, not "ignored"). */
+/* Edge-padding corrections under asymmetric themes. Values are measured per theme by
+   applyGalleryPadState (see enhance.ts for the full why: LP clones rendered callout
+   DOM, so body-level state is the only reliable carrier). Gated behind body classes so
+   an unset var can never collapse a padding to 0 (an undefined var() without fallback
+   computes to unset/0, not "ignored"). Top: only titleless galleries (a visible title
+   band provides the headroom). Bottom: grid/masonry in both the token'd and
+   body-default forms — carousel keeps its own scrollbar padding-bottom untouched. */
 body.gc-titleless-pad .callout[data-callout="gallery"].gc-no-title > .callout-content {
 	padding-top: var(--gc-titleless-pad-top, 0px);
+}
+body.gc-pad-bottom
+	.callout[data-callout="gallery"]:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"])
+	> .callout-content,
+body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
+	.callout[data-callout="gallery"]:not([data-callout-metadata~="carousel"])
+	> .callout-content {
+	padding-bottom: var(--gc-pad-bottom, 0px);
 }
 .callout[data-callout="gallery"] .gc-nav {
 	position: absolute;
