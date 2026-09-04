@@ -178,8 +178,9 @@ function helpFragment(): DocumentFragment {
 			text:
 				"A gallery is a normal callout of type \"gallery\" filled with ordinary image embeds. " +
 				"Optional space-separated tokens after the | set the layout per callout: a mode " +
-				"(grid, masonry or carousel), a column count (2–6) and a thumbnail height (short, " +
-				"medium or tall). Tokens you omit fall back to the defaults above.",
+				"(grid, masonry or carousel), a column count (2–6), a thumbnail height (short, " +
+				"medium or tall) and \"plain\" to drop the callout box and show only the images. " +
+				"Tokens you omit fall back to the defaults above.",
 		});
 		help.createEl("pre", {
 			text:

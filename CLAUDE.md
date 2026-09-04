@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-An Obsidian plugin that turns a `> [!gallery]` callout of ordinary image embeds into a grid, masonry, or carousel gallery with a lightbox. Layout options come from space-separated tokens in the callout metadata (`> [!gallery|masonry 4 tall]`).
+An Obsidian plugin that turns a `> [!gallery]` callout of ordinary image embeds into a grid, masonry, or carousel gallery with a lightbox. Layout options come from space-separated tokens in the callout metadata (`> [!gallery|masonry 4 tall]`); the `plain` token strips the callout chrome (CSS-only, unknown to `options.ts`, and the theme-padding correction rules explicitly skip it).
 
 ## Commands
 

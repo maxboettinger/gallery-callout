@@ -43,6 +43,7 @@ Not yet on the community plugin list (submission pending). Until then:
 | mode | `grid` \| `masonry` \| `carousel` | Layout. Falls back to the plugin's **default layout** setting when omitted. |
 | columns | `2`–`6` | Column count for grid/masonry. Falls back to the **default columns** setting when omitted. Has no effect on carousel. |
 | height | `short` \| `medium` \| `tall` | Thumbnail row height for grid and carousel. Falls back to the **default thumbnail height** setting when omitted. Masonry sizes items by their own aspect ratio at 100% column width, so this token has no visible effect in masonry mode. |
+| chrome | `plain` | Strips the callout box entirely — no title bar, background, border, shadow, or padding — so only the images show, edge to edge with rounded corners. Composes with any of the tokens above. |
 
 A gallery with a **single image** ignores the columns and height tokens in grid and masonry mode: the image fills the callout's full width at its natural aspect ratio, like a plain embed. Carousel mode already shows a lone image full-width (with its controls hidden).
 
@@ -61,6 +62,9 @@ Examples:
 > [!gallery|carousel]
 > ![[a.png]]
 > ![[b.png]]
+
+> [!gallery|plain]
+> ![[hero.png]]
 
 > [!gallery] Trip photos
 > ![[a.png]]

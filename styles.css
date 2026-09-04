@@ -172,6 +172,33 @@ body:not(.gc-mode-carousel)
 	--gc-thumb-height: auto;
 }
 
+/* ===== Plain token =====
+   `plain` strips the callout chrome so only the images show: no title bar, no
+   background, border, shadow, or padding on the box or its content. Pure attribute
+   selector, so it composes with every mode/columns/height token and survives Live
+   Preview's DOM clone. The title is hidden unconditionally here (not via the "Gallery"
+   auto-title heuristic) — snippets that swap the title for an icon would otherwise keep
+   the bar. Items take the medium radius (the callout box's own, on the default theme) so
+   the images inherit the rounding the box used to provide. */
+.callout[data-callout="gallery"][data-callout-metadata~="plain"] {
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+}
+.callout[data-callout="gallery"][data-callout-metadata~="plain"] > .callout-title {
+	display: none;
+}
+.callout[data-callout="gallery"][data-callout-metadata~="plain"] > .callout-content {
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+}
+.callout[data-callout="gallery"][data-callout-metadata~="plain"] .callout-content :is(.internal-embed.image-embed, img) {
+	border-radius: var(--radius-m);
+}
+
 /* ===== Lightbox ===== */
 .gc-hidden {
 	display: none;
@@ -252,15 +279,16 @@ body:not(.gc-mode-carousel)
    an unset var can never collapse a padding to 0 (an undefined var() without fallback
    computes to unset/0, not "ignored"). Top: only titleless galleries (a visible title
    band provides the headroom). Bottom: grid/masonry in both the token'd and
-   body-default forms — carousel keeps its own scrollbar padding-bottom untouched. */
-body.gc-titleless-pad .callout[data-callout="gallery"].gc-no-title > .callout-content {
+   body-default forms — carousel keeps its own scrollbar padding-bottom untouched.
+   Both skip `plain` galleries: with no chrome there is no padding to balance. */
+body.gc-titleless-pad .callout[data-callout="gallery"].gc-no-title:not([data-callout-metadata~="plain"]) > .callout-content {
 	padding-top: var(--gc-titleless-pad-top, 0px);
 }
 body.gc-pad-bottom
-	.callout[data-callout="gallery"]:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"])
+	.callout[data-callout="gallery"]:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="plain"])
 	> .callout-content,
 body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="carousel"])
+	.callout[data-callout="gallery"]:not([data-callout-metadata~="carousel"]):not([data-callout-metadata~="plain"])
 	> .callout-content {
 	padding-bottom: var(--gc-pad-bottom, 0px);
 }
