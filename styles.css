@@ -153,6 +153,25 @@ body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img {
 	}
 }
 
+/* ===== Single image =====
+   A lone image in a 3-column grid/masonry would sit in one third of the width. Detect
+   "exactly one item" structurally (Obsidian renders each gallery as one <p> holding the
+   embed/img, or the enhancer's .gc-item wrapper in its place) and collapse to a single
+   column at natural aspect ratio — the same look as a plain full-width embed. Both
+   knobs are the existing variables, so no layout rule needs a higher-specificity
+   override: --gc-columns feeds grid's repeat() and masonry's columns; --gc-thumb-height:
+   auto turns grid-auto-rows into content height. Set on .callout-content so it also
+   beats the narrow-screen --gc-columns above. Carousel is excluded (it already fills the
+   width and hides its controls below two images, and its height calc() needs a length). */
+.callout[data-callout="gallery"]:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"])
+	.callout-content:has(> p:only-child > :is(.internal-embed, img, .gc-item):only-child),
+body:not(.gc-mode-carousel)
+	.callout[data-callout="gallery"]:not([data-callout-metadata~="carousel"])
+	.callout-content:has(> p:only-child > :is(.internal-embed, img, .gc-item):only-child) {
+	--gc-columns: 1;
+	--gc-thumb-height: auto;
+}
+
 /* ===== Lightbox ===== */
 .gc-hidden {
 	display: none;

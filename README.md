@@ -44,6 +44,8 @@ Not yet on the community plugin list (submission pending). Until then:
 | columns | `2`–`6` | Column count for grid/masonry. Falls back to the **default columns** setting when omitted. Has no effect on carousel. |
 | height | `short` \| `medium` \| `tall` | Thumbnail row height for grid and carousel. Falls back to the **default thumbnail height** setting when omitted. Masonry sizes items by their own aspect ratio at 100% column width, so this token has no visible effect in masonry mode. |
 
+A gallery with a **single image** ignores the columns and height tokens in grid and masonry mode: the image fills the callout's full width at its natural aspect ratio, like a plain embed. Carousel mode already shows a lone image full-width (with its controls hidden).
+
 Examples:
 
 ```markdown
