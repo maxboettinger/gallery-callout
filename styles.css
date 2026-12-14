@@ -1,20 +1,38 @@
 /* gallery-callout */
 
-/* ===== Gallery callout: identity ===== */
+/* ===== Gallery callout: identity =====
+   Shared knobs: --gc-gap is the gap every mode lays out with (and the G of the column
+   maths below), --gc-min-tile the provisional minimum tile width, --gc-fit the object-fit
+   of grid tiles (`fit` switches it to contain). */
 .callout.gc-gallery {
 	--callout-color: 128, 128, 128;
 	--callout-icon: lucide-images;
+	--gc-gap: var(--size-4-2);
+	--gc-min-tile: 120px;
+	--gc-fit: cover;
 	position: relative;
+}
+.callout.gc-gallery[data-callout-metadata~="fit" i] {
+	--gc-fit: contain;
 }
 
 /* ===== Normalize content into layout items =====
    Consecutive embeds may share one <p> (split by <br>) or get one <p> each;
-   display:contents flattens both shapes into direct grid/column/flex items. */
+   display:contents flattens both shapes into direct grid/column/flex items. A layout
+   item is a direct child of the content or of one of its paragraphs: an embed, a bare
+   img, a link around one, or the enhancer's .gc-item caption wrapper. */
+.callout.gc-gallery > .callout-content {
+	--gc-n: var(--gc-columns, var(--gc-columns-default, 3));
+}
 .callout.gc-gallery > .callout-content > p {
 	display: contents;
 }
 .callout.gc-gallery > .callout-content > p > br {
 	display: none;
+}
+.callout.gc-gallery > .callout-content > a,
+.callout.gc-gallery > .callout-content > p > a {
+	display: block;
 }
 .callout.gc-gallery > .callout-content .internal-embed.image-embed {
 	display: block;
@@ -28,65 +46,97 @@
 	border-radius: var(--radius-s);
 }
 
-/* ===== Option tokens → variables ===== */
-.callout.gc-gallery[data-callout-metadata~="2"] { --gc-columns: 2; }
-.callout.gc-gallery[data-callout-metadata~="3"] { --gc-columns: 3; }
-.callout.gc-gallery[data-callout-metadata~="4"] { --gc-columns: 4; }
-.callout.gc-gallery[data-callout-metadata~="5"] { --gc-columns: 5; }
-.callout.gc-gallery[data-callout-metadata~="6"] { --gc-columns: 6; }
-.callout.gc-gallery[data-callout-metadata~="short"] { --gc-thumb-height: 120px; }
-.callout.gc-gallery[data-callout-metadata~="medium"] { --gc-thumb-height: 180px; }
-.callout.gc-gallery[data-callout-metadata~="tall"] { --gc-thumb-height: 260px; }
+/* ===== Option tokens → variables =====
+   Every metadata match carries the ` i` flag: Obsidian keeps the author's case. */
+.callout.gc-gallery[data-callout-metadata~="2" i] { --gc-columns: 2; }
+.callout.gc-gallery[data-callout-metadata~="3" i] { --gc-columns: 3; }
+.callout.gc-gallery[data-callout-metadata~="4" i] { --gc-columns: 4; }
+.callout.gc-gallery[data-callout-metadata~="5" i] { --gc-columns: 5; }
+.callout.gc-gallery[data-callout-metadata~="6" i] { --gc-columns: 6; }
+.callout.gc-gallery[data-callout-metadata~="short" i] { --gc-thumb-height: 120px; }
+.callout.gc-gallery[data-callout-metadata~="medium" i] { --gc-thumb-height: 180px; }
+.callout.gc-gallery[data-callout-metadata~="tall" i] { --gc-thumb-height: 260px; }
 
-/* ===== Grid ===== */
-.callout.gc-gallery[data-callout-metadata~="grid"] > .callout-content,
-body.gc-mode-grid
-	.callout.gc-gallery:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content {
+/* ===== Mode routing =====
+   Each callout gets exactly one layout. An explicit mode token wins, by the precedence
+   carousel > masonry > grid that MODE_PRECEDENCE in src/options.ts mirrors; the body
+   default (gc-mode-*) applies only when no mode token is present. A lone item with
+   `tile` is a grid tile in every mode. "Lone" means the content has no two non-<br>
+   siblings, neither among its own children nor inside one paragraph: caption text sits
+   inside .gc-item and never counts. Every mode-dependent rule starts with one of the
+   three callout selectors below, copied verbatim; test/styles.test.ts checks the copies
+   and evaluates what they match. */
+
+/* ===== Grid =====
+   Pane-aware columns. With N the explicit or default count, W the content width and G
+   the gap, each track's minimum is min(W, max(min-tile, (W - (N - 1) * G) / N)), so
+   auto-fill yields N columns when they fit, fewer in a narrower pane, and one shrunk
+   column below the minimum. The 0.5px keeps layout rounding from dropping a column at
+   an exact fit; the 1fr maximum shares it back out. auto-fill (not auto-fit) keeps empty
+   tracks, so a lone tile keeps one track's width. */
+:is(
+	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
+) > .callout-content {
 	display: grid;
-	grid-template-columns: repeat(var(--gc-columns, var(--gc-columns-default, 3)), minmax(0, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--gc-min-tile), (100% - (var(--gc-n) - 1) * var(--gc-gap)) / var(--gc-n) - 0.5px)), 1fr));
 	grid-auto-rows: var(--gc-thumb-height, var(--gc-thumb-height-default, 180px));
-	gap: var(--size-4-2);
+	gap: var(--gc-gap);
 }
-.callout.gc-gallery[data-callout-metadata~="grid"] > .callout-content :is(.internal-embed, a, .gc-item),
-.callout.gc-gallery[data-callout-metadata~="grid"] > .callout-content img,
-body.gc-mode-grid
-	.callout.gc-gallery:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content :is(.internal-embed, a, .gc-item),
-body.gc-mode-grid
-	.callout.gc-gallery:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content img {
+:is(
+	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
+) > .callout-content :is(.internal-embed, a, .gc-item, img) {
 	width: 100%;
 	height: 100%;
-	object-fit: cover;
+	object-fit: var(--gc-fit);
 }
 
-/* ===== Masonry ===== */
-.callout.gc-gallery[data-callout-metadata~="masonry"] > .callout-content,
-body.gc-mode-masonry
-	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="carousel"]) > .callout-content {
-	columns: var(--gc-columns, var(--gc-columns-default, 3));
-	column-gap: var(--size-4-2);
+/* ===== Masonry =====
+   column-width plus column-count gives the same cap and pane fit as the grid maths:
+   min(N, floor((W + G) / (min-tile + G))) columns, at least one, shrinking with the pane. */
+:is(
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content {
+	columns: var(--gc-min-tile) var(--gc-n);
+	column-gap: var(--gc-gap);
 }
-.callout.gc-gallery[data-callout-metadata~="masonry"] > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item),
-body.gc-mode-masonry
-	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="carousel"]) > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item) {
+:is(
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content > :is(.internal-embed, img, a, .gc-item),
+:is(
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content > p > :is(.internal-embed, img, a, .gc-item) {
 	break-inside: avoid;
 	width: 100%;
-	margin-bottom: var(--size-4-2);
+	margin-bottom: var(--gc-gap);
 }
 
 /* ===== Carousel ===== */
-.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content,
-body.gc-mode-carousel
-	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"]) > .callout-content {
+:is(
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content {
 	display: flex;
-	gap: var(--size-4-2);
+	gap: var(--gc-gap);
 	overflow-x: auto;
 	scroll-snap-type: x mandatory;
 	scrollbar-width: thin;
 	padding-bottom: var(--size-2-2);
 }
-.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item),
-body.gc-mode-carousel
-	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"]) > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item) {
+:is(
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content > :is(.internal-embed, img, a, .gc-item),
+:is(
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content > p > :is(.internal-embed, img, a, .gc-item) {
 	flex: 0 0 100%;
 	scroll-snap-align: center;
 	display: flex;
@@ -94,14 +144,47 @@ body.gc-mode-carousel
 	justify-content: center;
 	height: calc(var(--gc-thumb-height, var(--gc-thumb-height-default, 180px)) * 2);
 }
-.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content img,
-body.gc-mode-carousel
-	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"]) > .callout-content img {
+/* Inside a linked or captioned slide, pass the slide height down to the image. */
+:is(
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content :is(a, .gc-item) > :is(.internal-embed, a) {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+}
+:is(
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+) > .callout-content img {
 	max-width: 100%;
 	max-height: 100%;
 	width: auto;
 	height: auto;
 	object-fit: contain;
+}
+
+/* ===== Single image =====
+   A lone grid or masonry item without `tile` shows full width at its natural ratio, like
+   a plain embed. Both knobs are the existing variables, so no layout rule needs a
+   higher-specificity override: --gc-columns: 1 feeds the grid maths and masonry's
+   column count, --gc-thumb-height: auto turns grid-auto-rows into content height. Set on
+   .callout-content so they beat the count and height tokens. A lone carousel item keeps
+   its contained slide (and the enhancer shows no controls below two items). */
+:is(
+	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
+):not([data-callout-metadata~="tile" i], :has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))) > .callout-content,
+:is(
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+):not([data-callout-metadata~="tile" i], :has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))) > .callout-content {
+	--gc-columns: 1;
+	--gc-thumb-height: auto;
 }
 
 /* ===== Lightbox click affordance =====
@@ -136,54 +219,25 @@ body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img:not(a img) {
 	border-radius: var(--radius-s);
 }
 
-/* ===== Narrow screens ===== */
-@media (max-width: 600px) {
-	.callout.gc-gallery > .callout-content {
-		--gc-columns: 2;
-	}
-}
-
-/* ===== Single image =====
-   A lone image in a 3-column grid/masonry would sit in one third of the width. Detect
-   "exactly one item" structurally (Obsidian renders each gallery as one <p> holding the
-   embed/img, or the enhancer's .gc-item wrapper in its place) and collapse to a single
-   column at natural aspect ratio — the same look as a plain full-width embed. Both
-   knobs are the existing variables, so no layout rule needs a higher-specificity
-   override: --gc-columns feeds grid's repeat() and masonry's columns; --gc-thumb-height:
-   auto turns grid-auto-rows into content height. Set on .callout-content so it also
-   beats the narrow-screen --gc-columns above. Carousel is excluded (it already fills the
-   width and hides its controls below two images, and its height calc() needs a length). */
-.callout.gc-gallery:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content:has(> p:only-child > :is(.internal-embed, img, a, .gc-item):only-child),
-body:not(.gc-mode-carousel)
-	.callout.gc-gallery:not([data-callout-metadata~="carousel"]) > .callout-content:has(> p:only-child > :is(.internal-embed, img, a, .gc-item):only-child) {
-	--gc-columns: 1;
-	--gc-thumb-height: auto;
-}
-
 /* ===== Plain token =====
-   `plain` strips the callout chrome so only the images show: no title bar, no
-   background, border, shadow, or padding on the box or its content. Pure attribute
-   selector, so it composes with every mode/columns/height token and survives Live
-   Preview's DOM clone. The title is hidden unconditionally here (not via the "Gallery"
-   auto-title heuristic) — snippets that swap the title for an icon would otherwise keep
-   the bar. Items take the medium radius (the callout box's own, on the default theme) so
-   the images inherit the rounding the box used to provide. */
-.callout.gc-gallery[data-callout-metadata~="plain"] {
+   `plain` strips the callout chrome so only the images show: no background, border,
+   shadow or padding on the box or its content, and no callout icon. Title visibility is
+   in "Titles" below: a forced or foldable title row stays. Items take the medium radius
+   (the callout box's own, on the default theme) so the images keep the rounding the box
+   used to provide. */
+.callout.gc-gallery[data-callout-metadata~="plain" i] {
 	padding: 0;
 	background: transparent;
 	border: none;
 	box-shadow: none;
 }
-.callout.gc-gallery[data-callout-metadata~="plain"] > .callout-title {
-	display: none;
-}
-.callout.gc-gallery[data-callout-metadata~="plain"] > .callout-content {
+.callout.gc-gallery[data-callout-metadata~="plain" i] > .callout-content {
 	padding: 0;
 	background: transparent;
 	border: none;
 	box-shadow: none;
 }
-.callout.gc-gallery[data-callout-metadata~="plain"] > .callout-content :is(.internal-embed.image-embed, img) {
+.callout.gc-gallery[data-callout-metadata~="plain" i] > .callout-content :is(.internal-embed.image-embed, img) {
 	border-radius: var(--radius-m);
 }
 
@@ -257,29 +311,40 @@ body:not(.gc-mode-carousel)
 	right: var(--size-4-4);
 }
 
-/* ===== Carousel controls + title hiding ===== */
-.callout.gc-gallery.gc-no-title > .callout-title {
+/* ===== Titles =====
+   One rule hides a title row: the enhancer's auto-title marker (.gc-no-title) or `plain`,
+   never with `title` and never on a foldable callout (.is-collapsible), whose title row
+   holds the native fold indicator. Under `plain` a visible title loses only its icon. */
+.callout.gc-gallery:is(.gc-no-title, [data-callout-metadata~="plain" i]):not([data-callout-metadata~="title" i], .is-collapsible) > .callout-title {
+	display: none;
+}
+.callout.gc-gallery[data-callout-metadata~="plain" i] > .callout-title > .callout-icon {
 	display: none;
 }
 /* Edge-padding corrections under asymmetric themes. Values are measured per theme by
    applyGalleryPadState (see enhance.ts for the full why: LP clones rendered callout
    DOM, so body-level state is the only reliable carrier). Gated behind body classes so
    an unset var can never collapse a padding to 0 (an undefined var() without fallback
-   computes to unset/0, not "ignored"). Top: only titleless galleries (a visible title
-   band provides the headroom). Bottom: grid/masonry in both the token'd and
-   body-default forms — carousel keeps its own scrollbar padding-bottom untouched.
-   Both skip `plain` galleries: with no chrome there is no padding to balance. */
-body.gc-titleless-pad .callout.gc-gallery.gc-no-title:not([data-callout-metadata~="plain"]) > .callout-content {
+   computes to unset/0, not "ignored"). Top: only a title the auto-title rule actually
+   hides (a visible title band provides the headroom). Bottom: grid and masonry layouts,
+   lone tiles included; carousel keeps its own scrollbar padding-bottom. Both skip
+   `plain` galleries: with no chrome there is no padding to balance. */
+body.gc-titleless-pad .callout.gc-gallery.gc-no-title:not([data-callout-metadata~="title" i], [data-callout-metadata~="plain" i], .is-collapsible) > .callout-content {
 	padding-top: var(--gc-titleless-pad-top, 0px);
 }
-body.gc-pad-bottom
-	.callout.gc-gallery:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="plain"])
-	> .callout-content,
-body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
-	.callout.gc-gallery:not([data-callout-metadata~="carousel"]):not([data-callout-metadata~="plain"])
-	> .callout-content {
+body.gc-pad-bottom :is(
+	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
+	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
+):not([data-callout-metadata~="plain" i]) > .callout-content,
+body.gc-pad-bottom :is(
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+):not([data-callout-metadata~="plain" i]) > .callout-content {
 	padding-bottom: var(--gc-pad-bottom, 0px);
 }
+
+/* ===== Carousel controls ===== */
 .callout.gc-gallery > .gc-nav {
 	position: absolute;
 	top: 50%;
@@ -326,7 +391,9 @@ body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
 	background-color: var(--text-accent);
 }
 
-/* ===== Thumbnail captions ===== */
+/* ===== Thumbnail captions =====
+   The wrapper stacks the image above its caption; the image part takes the remaining
+   height. Fit stays with the mode rules, which reach the img itself. */
 .callout.gc-gallery > .callout-content .gc-item {
 	display: flex;
 	flex-direction: column;
@@ -338,7 +405,6 @@ body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
 	min-height: 0;
 	width: 100%;
 	height: 100%;
-	object-fit: cover;
 }
 .callout.gc-gallery > .callout-content .gc-caption {
 	display: none;
@@ -352,18 +418,6 @@ body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
 }
 body.gc-thumb-captions .callout.gc-gallery > .callout-content .gc-caption {
 	display: block;
-}
-
-/* Carousel items set flex: 0 0 100% on every layout item, including the embed, image or
-   link inside a caption wrapper, which zeroes out flex-shrink and starves the caption of
-   space (renders at 0 height). Restore shrink/grow so captioned items still fit their
-   caption inside the fixed carousel item height. No !important needed: the extra
-   `.gc-item >` step out-specifies the carousel item rule, and this block comes later. */
-.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content .gc-item > :not(.gc-caption),
-body.gc-mode-carousel
-	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	> .callout-content .gc-item > :not(.gc-caption) {
-	flex: 1 1 auto;
 }
 
 /* ===== Settings tab: "How to use" help ===== */
