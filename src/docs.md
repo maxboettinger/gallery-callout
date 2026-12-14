@@ -35,7 +35,7 @@ Path: @/src
 - **Cleanup restores, it does not guess.** `rememberAttribute` stores original attribute values on the element, where clones carry them too. `data-gc-owner` marks elements of the current plugin load. Each addition needs its reversal in `unenhanceCallout`, or in `restoreAttribute` for callout classes.
 - **A null callout type means off.** It comes from an invalid stored value and disables rendering and commands. Only a missing key gets the default.
 - **The callout type needs Apply.** The text field changes a draft. `applyCalloutType` validates and saves it.
-- **Images change late.** Load and error events resync the callout. Only loaded, unlinked images in the main window become lightbox openers.
+- **Images change late.** Each render child captures image load and error events for its own detached callout until the registry releases it. The document handles connected images, including Live Preview clones. Both paths use `syncImage`. Only loaded, unlinked images in the main window become lightbox openers.
 - **Paging is instant.** Chromium cancels smooth programmatic scrolling on mandatory scroll-snap containers. Offsets include the gap and are negative in right-to-left layouts.
 - **`MODE_PRECEDENCE` must match the layout selectors** in `@/styles.css`, or controls and layout disagree.
 

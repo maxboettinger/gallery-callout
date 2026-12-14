@@ -22,6 +22,8 @@ export const GALLERY_MARKER = "gc-gallery";
  *  layout off it: the item count lives here, and CSS could only approximate it. */
 export const LONE_CLASS = "gc-lone";
 
+export const IMAGE_EVENTS = ["load", "error"] as const;
+
 // Obsidian 1.6.2 lacks lucide-images. Probe the icon registry once per plugin load.
 const SINGLE_ICON_CLASS = "gc-single-image-icon";
 const useSingleIcon = getIcon("lucide-images") === null && getIcon("lucide-image") !== null;
@@ -204,15 +206,23 @@ export class GalleryRegistry {
 	}
 
 	attach(child: GalleryEnhancer, settings: GallerySettings): void {
-		if (this.disposed) return;
-		this.children.set(child.containerEl, child);
-		this.sync(child.containerEl, settings);
+		const callout = child.containerEl;
+		if (this.disposed || this.children.has(callout)) return;
+		this.children.set(callout, child);
+		// Images can finish before the original reaches the document capture listener.
+		for (const event of IMAGE_EVENTS) {
+			callout.addEventListener(event, child.onDetachedImage, { capture: true });
+		}
+		this.sync(callout, settings);
 	}
 
 	detach(child: GalleryEnhancer): void {
 		const callout = child.containerEl;
 		if (this.children.get(callout) !== child) return;
 		this.children.delete(callout);
+		for (const event of IMAGE_EVENTS) {
+			callout.removeEventListener(event, child.onDetachedImage, { capture: true });
+		}
 		safeUnenhance(callout);
 	}
 
@@ -221,15 +231,17 @@ export class GalleryRegistry {
 		try {
 			syncCalloutState(callout, settings);
 		} catch (error) {
-			this.children.delete(callout);
 			console.error("gallery-callout: enhancement failed", error);
-			safeUnenhance(callout);
+			const child = this.children.get(callout);
+			if (child) this.detach(child);
+			else safeUnenhance(callout);
 		}
 	}
 
-	syncImage(img: HTMLImageElement, settings: GallerySettings): void {
+	syncImage(img: HTMLImageElement, settings: GallerySettings, original?: GalleryEnhancer): void {
 		if (this.disposed) return;
 		const callout = img.closest<HTMLElement>(".callout");
+		if (original && (!callout || this.children.get(callout) !== original)) return;
 		if (callout && (isActiveTypeCallout(callout, settings.calloutType) || callout.hasAttribute(ORIGINAL + "class"))) {
 			this.sync(callout, settings);
 		} else restoreOrphanedOpener(img);
@@ -270,6 +282,13 @@ class GalleryEnhancer extends MarkdownRenderChild {
 	onload(): void {
 		this.registry.attach(this, this.settings);
 	}
+
+	readonly onDetachedImage = (evt: Event): void => {
+		const target = evt.target as Node | null;
+		if (target?.instanceOf?.(HTMLImageElement) && !target.isConnected) {
+			this.registry.syncImage(target, this.settings, this);
+		}
+	};
 
 	onunload(): void {
 		this.registry.detach(this);

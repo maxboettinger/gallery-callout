@@ -26,6 +26,7 @@ import {
 	galleryCalloutOf,
 	GalleryRegistry,
 	handleCarouselControlClick,
+	IMAGE_EVENTS,
 	isActiveTypeCallout,
 	isOwnedFold,
 	ownedImages,
@@ -161,7 +162,7 @@ export default class GalleryCalloutPlugin extends Plugin {
 		for (const event of ["scroll", "scrollend"] as const) {
 			handlers.registerDomEvent(doc, event, updateCarouselDots, true);
 		}
-		for (const event of ["load", "error"] as const) {
+		for (const event of IMAGE_EVENTS) {
 			handlers.registerDomEvent(doc, event, (evt) => {
 				const target = eventElement(evt);
 				if (!target?.instanceOf(HTMLImageElement)) return;

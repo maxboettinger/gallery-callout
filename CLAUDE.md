@@ -52,7 +52,7 @@ Obsidian 1.6.2 renders a Markdown linked image as an empty anchor plus a sibling
 
 **Live Preview clones rendered callout DOM (critical trap).** Classes and attributes survive the clone. Element references, listeners and later inline styles on the original do not reach it.
 
-1. Never attach listeners to elements the enhancer builds. Delegate at the document level and check the marker and the owner attribute.
+1. Never attach listeners to elements the enhancer builds. Delegate at the document level and check the marker and the owner attribute. Images can load or fail before the original callout reaches the document. The registry also captures those events on the original for detached images whose nearest callout belongs to that child. It removes both listeners on detach.
 2. Never fix rendering with inline styles from a render child. Publish body-level state, as `applyGalleryPadState()` does for themes with asymmetric padding. It measures a hidden probe and runs again on `css-change`.
 
 **Carousel paging must stay instant.** Chromium cancels smooth programmatic scrolling on containers with `scroll-snap-type: mandatory`. The click handler updates the current dot itself. Page maths use the slide width plus the gap, and negative offsets in right-to-left layouts.
