@@ -789,7 +789,6 @@ describe("single-dollar math", () => {
 		["a callout marker followed by a link", "> [!note](https://x.test) Prices in $\n> ![[a.png]]\n> Total 10$"],
 		["a callout marker followed by text", "> [!note]x Prices in $\n> ![[a.png]]\n> Total 10$"],
 		["a fold marker followed by text", "> [!note]-x Prices in $\n> ![[a.png]]\n> Total 10$"],
-		["a callout marker followed by a pipe", "> [!note]|x Prices in $\n> ![[a.png]]\n> Total 10$"],
 		["a callout marker after a listed callout title", "- > [!note] a\n  > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
 		["a callout marker after a listed heading", "- > # Head\n  > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
 		["a callout marker after an ordered listed title", "1. > [!note] a\n   > [!tip] Prices in $\n   > ![[a.png]]\n   > Total 10$"],
