@@ -778,6 +778,14 @@ describe("single-dollar math", () => {
 		["a table in a list item in Live Preview", "- | a | b | c |\n  | - | - | - |\n  | $a | ![[a.png]] | b$ |"],
 		["one table cell", "| a |\n| - |\n| $5 ![[a.png]] $x$ |"],
 		["an expression around an autolink", "$x <https://x.test/ ![[a.png]] y$>"],
+		["a row without the header's leading pipe", "| a | b |\n| --- | --- |\n$x | y\n![[a.png]]\nz$"],
+		["a row with a leading pipe the header lacks", "a | b\n--- | ---\n| $x | y\n![[a.png]]\nz$"],
+		["a delimiter without the header's leading pipe", "| a | b |\n--- | ---\n$x | y\n![[a.png]]\nz$"],
+		["a host and port that is no autolink", "See <localhost:5001/$x> ![[a.png]] y$"],
+		["a scheme Live Preview does not link", "See <ab://x/$x> ![[a.png]] y$"],
+		["a scheme without slashes", "See <http:x/$x> ![[a.png]] y$"],
+		["a closer after a tab the list indent consumes in part", "- $x\n  ![[a.png]]\n\t$"],
+		["a callout marker after the first quote line", "> a\n>\n> [!note] Prices in $\n> ![[a.png]]\n> Total 10$"],
 	])("protects the embed with %s", (_name, doc) => {
 		expect(extractImageEmbeds(doc)).toEqual([]);
 		const start = doc.indexOf("![");
@@ -798,6 +806,10 @@ describe("single-dollar math", () => {
 		["an expression across rows", "| a | b |\n| - | - |\n| $a | c |\n| ![[a.png]] | b$ |"],
 		["dollars in angle autolinks", "See <https://x.test/$a> ![[a.png]] <https://y.test/$b> end"],
 		["dollars in email autolinks", "See <a$b@x.test> ![[a.png]] <c$d@y.test> end"],
+		["a closer after a tab past the content indent", "- $x\n  ![[a.png]]\n  \t$"],
+		["a closer after a tab and a space past the content indent", "- $x\n  ![[a.png]]\n  \t $"],
+		["a dollar in a callout title", "> [!note] Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a dollar in a nested callout title", "> [!note] a\n> > [!tip]- Prices in $\n> > ![[a.png]]\n> > Total 10$"],
 	])("keeps the embed visible with %s", (_name, doc) => {
 		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
 		expect(copied(doc)).toBe("> [!gallery]\n> ![[a.png]]");
@@ -815,6 +827,24 @@ describe("single-dollar math", () => {
 
 	it("ends an expression at a blank line", () => {
 		expect(extractImageEmbeds("$x\n\n![[a.png]] y$")).toEqual(["![[a.png]]"]);
+	});
+
+	// The leading price makes every math reading run.
+	const hugeTables = (pipes: number) => [
+		["header", "Costs $5\n\nx" + " |".repeat(pipes) + "\n- | -\n\n![[a.png]]"],
+		["row", "Costs $5\n\na | b\n- | -\nx" + " |".repeat(pipes) + "\n\n![[a.png]]"],
+	];
+
+	it.each(hugeTables(150_000))("classifies a table with a huge %s without throwing", (_name, doc = "") => {
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
+		const start = doc.indexOf("![");
+		expect(classifySelection(doc, start, doc.length).kind).toBe("images");
+	});
+
+	it.each(hugeTables(4096))("bounds work on a table with a long %s", (_name, doc = "") => {
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual(["![[a.png]]"]);
+		expect(counts.reads + counts.searched).toBeLessThan(64 * doc.length);
 	});
 
 	it("bounds work across many unclosed openers", () => {
@@ -1007,8 +1037,8 @@ describe("fixture 02-commands", () => {
 	});
 
 	it("E1 converts the last line without a final newline", () => {
-		expect(applied([249, 0], [249, 15])).toBe(
-			docWith([249, 0], [249, 15], "> [!gallery]\n> ![[square.svg]]")
+		expect(applied([281, 0], [281, 15])).toBe(
+			docWith([281, 0], [281, 15], "> [!gallery]\n> ![[square.svg]]")
 		);
 	});
 
@@ -1024,17 +1054,21 @@ describe("fixture 02-commands", () => {
 		);
 	});
 
-	it("M6 to M9 copy only the images outside math", () => {
+	it("M6 to M11 copy only the images outside math", () => {
 		const wide = { kind: "mixed", embeds: ["![[wide.svg]]"] };
 		expect(kind([191, 0], [191, 33])).toEqual({ kind: "mixed", embeds: ["![[tall.svg]]"] });
 		expect(kind([197, 0], [197, 20])).toEqual(wide);
 		expect(kind([229, 0], [229, 28])).toEqual(wide);
 		expect(kind([235, 0], [235, 79])).toEqual(wide);
+		expect(kind([259, 0], [261, 11])).toEqual(wide);
+		expect(kind([273, 0], [275, 5])).toEqual(wide);
 	});
 
-	it("N10 to N12 protect images inside math", () => {
+	it("N10 to N14 protect images inside math", () => {
 		expect(kind([203, 0], [204, 26]).kind).toBe("none");
 		expect(kind([211, 0], [211, 13]).kind).toBe("none");
 		expect(kind([242, 0], [242, 13]).kind).toBe("none");
+		expect(kind([252, 0], [252, 13]).kind).toBe("none");
+		expect(kind([267, 0], [267, 40]).kind).toBe("none");
 	});
 });

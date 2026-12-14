@@ -200,6 +200,22 @@ function tableRow(rest: string): number[] | null {
 	return pipes.some((k) => k > first) ? pipes : null;
 }
 
+/** Source offset of the content in `rest`. A tab the container prefix consumes in part
+ *  counts as prefix, so a closer right after it starts the line's content. */
+function contentStart(text: string, structure: string, rest: string): number {
+	const width = structure.length - rest.length;
+	if (structure === text) return width;
+	let column = 0;
+	for (let k = 0; k < text.length; k++) {
+		if (column >= width) return k;
+		column += text[k] === "\t" ? 4 - (column % 4) : 1;
+	}
+	return text.length;
+}
+
+/** A callout title is the first line of a quote. Obsidian parses it apart from the body. */
+const CALLOUT_TITLE = /^\[![^\]\n]+\]/;
+
 const TABLE_DELIMITER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
 /** Every combination of the ambiguous choices. */
@@ -222,8 +238,10 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 	const mathStarts: number[] = [];
 	const mathStops: number[] = [];
 	// A table needs its header as the first line of a paragraph, then a delimiter row.
-	let header: { line: number; offset: number; pipes: number[] } | null = null;
-	let table = false;
+	let header: { line: number; lead: boolean; pipes: number[] } | null = null;
+	// Whether the table's rows start with a pipe, or null outside a table. In both views
+	// a delimiter or row whose leading pipe differs from the header's ends the table.
+	let tableLead: boolean | null = null;
 
 	// Only the inline scanner can tell whether a line-leading <!-- is literal
 	// code. Once accepted, a block comment cannot take lazy continuation lines.
@@ -272,7 +290,7 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		mathStarts.length = 0;
 		mathStops.length = 0;
 		header = null;
-		table = false;
+		tableLead = null;
 		start = null;
 	}
 
@@ -355,29 +373,33 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 			commentBlocks.set(offset + text.indexOf("<!--"), { line: i, depth });
 		}
 		if (/^ {0,3}\[/.test(rest)) referenceStarts.add(offset + text.indexOf("["));
-		// Tabs widen the prefix in `structure`, so count the content from the line end.
-		const restStart = offset + text.length - (structure === text ? rest : rest.trimStart()).length;
-		mathStarts.push(restStart);
+		mathStarts.push(offset + contentStart(text, structure, rest));
 		// Only this reading keeps a list item in the paragraph. It ends the paragraph in both views.
 		if (start !== null && marker && !literalMarker) mathStops.push(offset);
+		// Tabs widen the prefix in `structure`, so count cell pipes from the line end.
+		const cells = offset + text.length - rest.length;
 		const row = tableRow(rest);
-		if (table) {
+		const lead = rest.startsWith("|");
+		if (tableLead !== null) {
 			// A line that is no row ends the table and starts a paragraph.
 			mathStops.push(offset);
-			if (row) mathStops.push(...row.map((k) => restStart + k));
-			else table = false;
-		} else if (header && header.line === i - 1 && TABLE_DELIMITER.test(rest) && rest.includes("|")) {
-			table = true;
-			mathStops.push(...header.pipes, offset);
+			if (row && lead === tableLead) for (const k of row) mathStops.push(cells + k);
+			else tableLead = null;
+		} else if (header && header.line === i - 1 && header.lead === lead &&
+			TABLE_DELIMITER.test(rest) && rest.includes("|")) {
+			tableLead = lead;
+			for (const pipe of header.pipes) mathStops.push(pipe);
+			mathStops.push(offset);
 		}
 		// Live Preview draws tables only outside quotes and lists. A callout is drawn
 		// like Reading view, but the scanner cannot tell it from a plain quote.
 		header = start === null && row && (reading.math === "paragraph" || owner.length === 0)
-			? { line: i, offset, pipes: row.map((k) => restStart + k) }
+			? { line: i, lead, pipes: row.map((k) => cells + k) }
 			: null;
+		const title = start === null && depth > quoteDepth(lines[i - 1]?.text ?? "") && CALLOUT_TITLE.test(rest);
 		if (start === null) paragraphDepth = depth;
 		start ??= offset;
-		if (heading) flush(i + 1);
+		if (heading || title) flush(i + 1);
 	}
 	flush(lines.length);
 	return spans;
@@ -564,17 +586,18 @@ function inlineMathEnd(
 }
 
 /** End of an autolink such as `<https://x>` or `<a@b.c>` at `i`, or null. Its text is
- *  literal, so a dollar inside it opens no math. */
+ *  literal, so a dollar inside it opens no math. Only URI forms that both views link
+ *  count: other schemes and URIs without `//` can still hold math. */
 function autolinkEnd(s: string, i: number): number | null {
 	AUTOLINK.lastIndex = i;
 	return AUTOLINK.exec(s) ? AUTOLINK.lastIndex : null;
 }
 
 const AUTOLINK = new RegExp(
-	"<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\\x00-\\x20<>]*|" +
+	"<(?:(?:https?|ftp|file)://[^\\x00-\\x20<>]*|" +
 		"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?" +
 		"(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)>",
-	"y"
+	"iy"
 );
 
 /** Return the closing delimiter of any comment or math region still open at chunk end. */
@@ -615,7 +638,7 @@ function scanChunk(
 			const end = commentEnd(i, false);
 			if (end === -1) return "-->";
 			i = end;
-		} else if (c === "<" && autolinkEnd(s, i) !== null) {
+		} else if (c === "<") {
 			i = autolinkEnd(s, i) ?? i + 1;
 		} else if (s.startsWith("![", i)) {
 			const wiki = /^!\[\[([^\][\n]*)\]\]/.exec(s.slice(i));

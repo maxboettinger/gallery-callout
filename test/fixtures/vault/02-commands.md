@@ -242,8 +242,40 @@ $x
 ![[wide.svg]]
 $
 
+### N13 table row without the header's leading pipe
+
+Select 252:0 to 252:13. Expect: neither command.
+
+| a | b |
+| --- | --- |
+$x | y
+![[wide.svg]]
+z$
+
+### M10 dollar in a callout title
+
+Select 259:0 to 261:11. Expect: Copy as gallery only.
+
+> [!note] Prices in $
+> ![[wide.svg]]
+> Total 10$
+
+### N14 angle brackets that are no autolink
+
+Select 267:0 to 267:40. Expect: neither command.
+
+See <localhost:5001/$x> ![[wide.svg]] y$
+
+### M11 closer after a tab past the list indent
+
+Select 273:0 to 275:5. Expect: Copy as gallery only. The last line holds two spaces, a tab, a space and the dollar.
+
+- $x
+  ![[wide.svg]]
+  	 $
+
 ### E1 end of file
 
-Keep these as the last lines, with no newline after the embed. Select 249:0 to 249:15 (one-click conversion). After undo, put the cursor at 249:15 and run Insert gallery.
+Keep these as the last lines, with no newline after the embed. Select 281:0 to 281:15 (one-click conversion). After undo, put the cursor at 281:15 and run Insert gallery.
 
 ![[square.svg]]

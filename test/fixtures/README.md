@@ -90,7 +90,9 @@ Callout C below is `> [!gallery]` followed by one `> <embed>` line per image, ve
 | S8 | Turn offered. The price line stays above C with wide, tall. One blank line separates C from the list item. | not run |
 | M8 | Only Copy as gallery. Clipboard: C with wide. The dollars in the other cells do not hide it. | not run |
 | M9 | Only Copy as gallery. Clipboard: C with wide. The dollars in the autolinks do not hide it. | not run |
-| N1 to N12, 02b | Neither command. | not run |
+| M10 | Only Copy as gallery. Clipboard: C with wide. The dollar in the callout title does not pair with the one in the body. | not run |
+| M11 | Only Copy as gallery. Clipboard: C with wide. The dollar after the tab and space closes no math. | not run |
+| N1 to N14, 02b | Neither command. | not run |
 | I1 | `abc`, `> [!gallery]`, `> `, blank line, `def`. Cursor after the empty quote marker. | not run |
 | I2, I3, I4 | Existing text stays verbatim, the callout does not absorb it, and a blank line separates the callout from following text. | not run |
 | E1 | Turn converts the last line. Insert at its end keeps the embed and adds the callout after it. | not run |
