@@ -6,6 +6,7 @@ import {
 	carouselIndex,
 	carouselOffset,
 	deriveCaption,
+	imagePosition,
 	isOwnedGalleryContent,
 	lightboxAlt,
 	nextFocusIndex,
@@ -227,6 +228,14 @@ describe("carouselControlsWanted", () => {
 	it("keeps other layouts free of controls regardless of count", () => {
 		expect(carouselControlsWanted("grid", 3)).toBe(false);
 		expect(carouselControlsWanted("masonry", 4)).toBe(false);
+	});
+});
+
+describe("imagePosition", () => {
+	it("announces one-based positions, including the first and last slides", () => {
+		expect(imagePosition(0, 5)).toBe("Image 1 of 5");
+		expect(imagePosition(1, 5)).toBe("Image 2 of 5");
+		expect(imagePosition(4, 5)).toBe("Image 5 of 5");
 	});
 });
 

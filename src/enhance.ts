@@ -7,6 +7,7 @@ import {
 	carouselOffset,
 	deriveCaption,
 	GalleryNode,
+	imagePosition,
 	isOwnedGalleryContent,
 	lightboxAlt,
 	parseGalleryMeta,
@@ -525,11 +526,18 @@ function carouselPosition(content: HTMLElement, count: number) {
 }
 
 function markCurrentDot(dots: HTMLElement[], index: number): void {
-	dots.forEach((dot, i) => {
-		dot.toggleClass("gc-active", i === index);
-		if (i !== index) dot.removeAttribute("aria-current");
-		else if (dot.getAttribute("aria-current") !== "true") dot.setAttribute("aria-current", "true");
-	});
+	const current = dots[index];
+	// A click, scroll and scrollend can all report the same slide.
+	if (current.getAttribute("aria-current") === "true") return;
+	const previous = dots.find((dot) => dot.hasAttribute("aria-current"));
+	previous?.removeClass("gc-active");
+	previous?.removeAttribute("aria-current");
+	current.addClass("gc-active");
+	current.setAttribute("aria-current", "true");
+	// Stay silent on initial render. Resolve the live region in the visible clone.
+	if (previous && current.parentElement) {
+		controls(current.parentElement, "gc-position")[0]?.setText(imagePosition(index, dots.length));
+	}
 }
 
 /** Delegated handler for carousel prev/next buttons and paging dots. Registered on each
@@ -648,6 +656,10 @@ function buildCarouselControls(callout: HTMLElement, count: number): void {
 	}
 
 	const dots = callout.createDiv({ cls: "gc-dots", attr: { "data-gc-owner": OWNER } });
+	dots.createSpan({
+		cls: "gc-position",
+		attr: { "data-gc-owner": OWNER, "aria-live": "polite", "aria-atomic": "true" },
+	});
 	const content = directChild(callout, "callout-content");
 	const active = content ? carouselPosition(content, count).index : 0;
 	for (let i = 0; i < count; i++) {

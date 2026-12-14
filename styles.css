@@ -217,7 +217,6 @@ body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img[data-gc-focu
 	}
 }
 
-.callout.gc-gallery > .callout-content img[data-gc-focusable]:focus-visible,
 .callout.gc-gallery > .callout-title > .callout-fold:focus-visible,
 .callout.gc-gallery > .gc-nav:focus-visible,
 .callout.gc-gallery > .gc-dots > .gc-dot:focus-visible,
@@ -225,8 +224,11 @@ body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img[data-gc-focu
 	outline: var(--size-2-1) solid var(--interactive-accent);
 	outline-offset: var(--size-2-1);
 }
-/* Keep the ring visible inside embeds that clip their contents. */
+/* Keep both bands inside clipped embeds. Inset shadows paint behind image pixels. */
 .callout.gc-gallery > .callout-content img[data-gc-focusable]:focus-visible {
+	box-sizing: border-box;
+	border: var(--size-2-1) solid #fff;
+	outline: var(--size-2-1) solid #000;
 	outline-offset: calc(-1 * var(--size-2-2));
 }
 
@@ -404,6 +406,15 @@ body.gc-pad-bottom :is(
 	gap: var(--size-2-2);
 	padding-top: var(--size-2-2);
 }
+/* Keep the announcement in the accessibility tree and out of the dot layout. */
+.callout.gc-gallery > .gc-dots > .gc-position {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
 /* A collapsed callout hides its content natively; its controls sit outside the content,
    so hide them too. display: none also takes them out of the focus order. */
 .callout.gc-gallery.is-collapsed > .gc-nav,
@@ -414,12 +425,13 @@ body.gc-pad-bottom :is(
 	width: 8px;
 	height: 8px;
 	padding: 0;
-	border: none;
+	border: var(--size-2-1) solid var(--text-muted);
 	border-radius: 50%;
-	background-color: var(--background-modifier-border);
+	background-color: transparent;
 	cursor: pointer;
 }
 .callout.gc-gallery > .gc-dots > .gc-dot.gc-active {
+	border-color: var(--text-accent);
 	background-color: var(--text-accent);
 }
 

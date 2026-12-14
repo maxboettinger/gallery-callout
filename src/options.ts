@@ -142,10 +142,13 @@ export function nextFocusIndex(current: number, count: number, backwards: boolea
 	return (current + (backwards ? count - 1 : 1)) % count;
 }
 
+export function imagePosition(index: number, count: number): string {
+	return `Image ${index + 1} of ${count}`;
+}
+
 /** Accessible description for a lightbox image: its caption, else its position. */
 export function lightboxAlt(caption: string, index: number, count: number): string {
-	const text = caption.trim();
-	return text || `Image ${index + 1} of ${count}`;
+	return caption.trim() || imagePosition(index, count);
 }
 
 /** Returns a human caption, or "" when alt is just the filename/url echo Obsidian auto-fills. */
