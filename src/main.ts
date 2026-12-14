@@ -165,8 +165,7 @@ export default class GalleryCalloutPlugin extends Plugin {
 			handlers.registerDomEvent(doc, event, (evt) => {
 				const target = eventElement(evt);
 				if (!target?.instanceOf(HTMLImageElement)) return;
-				const callout = target.closest<HTMLElement>(".callout");
-				if (callout) this.galleries.sync(callout, this.settings);
+				this.galleries.syncImage(target, this.settings);
 			}, true);
 		}
 		this.refreshDocument(doc);

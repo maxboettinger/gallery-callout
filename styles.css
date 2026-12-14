@@ -12,6 +12,9 @@
 	--gc-fit: cover;
 	position: relative;
 }
+.callout.gc-gallery.gc-single-image-icon {
+	--callout-icon: lucide-image;
+}
 .callout.gc-gallery[data-callout-metadata~="fit" i] {
 	--gc-fit: contain;
 }

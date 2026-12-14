@@ -1,4 +1,4 @@
-import { MarkdownPostProcessorContext, MarkdownRenderChild, setIcon } from "obsidian";
+import { getIcon, MarkdownPostProcessorContext, MarkdownRenderChild, setIcon } from "obsidian";
 import { isImageTarget } from "./insert";
 import {
 	balancedPadding,
@@ -21,6 +21,10 @@ export const GALLERY_MARKER = "gc-gallery";
 /** Class on an owned callout with exactly one layout item. The stylesheet keys lone-item
  *  layout off it: the item count lives here, and CSS could only approximate it. */
 export const LONE_CLASS = "gc-lone";
+
+// Obsidian 1.6.2 lacks lucide-images. Probe the icon registry once per plugin load.
+const SINGLE_ICON_CLASS = "gc-single-image-icon";
+const useSingleIcon = getIcon("lucide-images") === null && getIcon("lucide-image") !== null;
 
 const CAPTION_WRAPPER = "gc-item";
 // Live Preview copies attributes. A per-load value distinguishes our clones from authored HTML.
@@ -124,15 +128,17 @@ export function ownedImages(callout: HTMLElement): HTMLImageElement[] {
 	return imagesIn(items ?? []).filter((img) => img.getAttribute("data-gc-focusable") === OWNER);
 }
 
+function canOpen(img: HTMLImageElement): boolean {
+	return !img.closest("a") && img.complete && img.naturalWidth > 0;
+}
+
 function imagesIn(items: HTMLElement[]): HTMLImageElement[] {
 	const images: HTMLImageElement[] = [];
 	for (const item of items) {
 		const core = itemCore(item);
 		if (!core || core.localName === "a") continue;
 		const img = core.localName === "img" ? core : core.querySelector(":scope > img");
-		if (img?.instanceOf(HTMLImageElement) && !img.closest("a") && img.complete && img.naturalWidth > 0) {
-			images.push(img);
-		}
+		if (img?.instanceOf(HTMLImageElement) && canOpen(img)) images.push(img);
 	}
 	return images;
 }
@@ -178,10 +184,15 @@ export class GalleryRegistry {
 	private disposed = false;
 
 	process(el: HTMLElement, ctx: MarkdownPostProcessorContext, settings: GallerySettings): void {
+		if (this.disposed) return;
+		restoreOrphanedOpeners(el);
 		const candidates = Array.from(el.querySelectorAll<HTMLElement>(".callout"));
 		if (el.hasClass("callout")) candidates.unshift(el);
 		for (const callout of candidates) {
-			if (this.children.has(callout)) continue;
+			if (this.children.has(callout)) {
+				this.sync(callout, settings);
+				continue;
+			}
 			const child = new GalleryEnhancer(callout, this, settings);
 			try {
 				ctx.addChild(child);
@@ -216,11 +227,20 @@ export class GalleryRegistry {
 		}
 	}
 
+	syncImage(img: HTMLImageElement, settings: GallerySettings): void {
+		if (this.disposed) return;
+		const callout = img.closest<HTMLElement>(".callout");
+		if (callout && (isActiveTypeCallout(callout, settings.calloutType) || callout.hasAttribute(ORIGINAL + "class"))) {
+			this.sync(callout, settings);
+		} else restoreOrphanedOpener(img);
+	}
+
 	refresh(settings: GallerySettings): void {
 		for (const callout of this.children.keys()) this.sync(callout, settings);
 	}
 
 	refreshDocument(doc: Document, settings: GallerySettings): void {
+		restoreOrphanedOpeners(doc);
 		for (const callout of Array.from(doc.querySelectorAll<HTMLElement>(".callout"))) {
 			if (!this.children.has(callout)) this.sync(callout, settings);
 		}
@@ -273,7 +293,7 @@ function restoreAttribute(el: HTMLElement, name: string): void {
 	if (name === "class") {
 		// Native fold state and other classes can change while the gallery is active.
 		const classes = typeof value === "string" ? value.split(/\s+/) : [];
-		for (const cls of [GALLERY_MARKER, "gc-no-title", LONE_CLASS]) el.toggleClass(cls, classes.includes(cls));
+		for (const cls of [GALLERY_MARKER, "gc-no-title", LONE_CLASS, SINGLE_ICON_CLASS]) el.toggleClass(cls, classes.includes(cls));
 	} else if (typeof value === "string") el.setAttribute(name, value);
 	else el.removeAttribute(name);
 	el.removeAttribute(ORIGINAL + name);
@@ -288,14 +308,41 @@ function setOwnedAttribute(el: HTMLElement, name: string, value: string): void {
 	if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
+// Reading view can move an image to a new block before unloading its old callout.
+// Keep the last openers only as long as their callout survives.
+const previousOpeners = new WeakMap<HTMLElement, HTMLImageElement[]>();
+
+function restoreButton(el: HTMLElement): void {
+	for (const name of ["tabindex", "role", "aria-label", "aria-expanded", "data-gc-focusable"]) {
+		restoreAttribute(el, name);
+	}
+}
+
+function restoreOrphanedOpener(img: HTMLImageElement): void {
+	if (!img.hasAttribute(ORIGINAL + "data-gc-focusable")) return;
+	// A second gallery may already have adopted this image.
+	if (img.ownerDocument === document && galleryCalloutOf(img)?.hasAttribute(ORIGINAL + "class") && canOpen(img)) return;
+	restoreButton(img);
+}
+
+function restoreOrphanedOpeners(root: ParentNode): void {
+	if (root.instanceOf(HTMLImageElement)) {
+		restoreOrphanedOpener(root);
+		return;
+	}
+	root.querySelectorAll<HTMLImageElement>(`img[${ORIGINAL}data-gc-focusable]`).forEach(restoreOrphanedOpener);
+}
+
 // Each managed button has a saved tabindex, including on Live Preview clones.
 function restoreButtons(callout: HTMLElement, keep = new Set<HTMLElement>()): void {
+	for (const img of previousOpeners.get(callout) ?? []) {
+		if (!keep.has(img)) restoreOrphanedOpener(img);
+	}
+	previousOpeners.delete(callout);
 	const buttons = callout.querySelectorAll<HTMLElement>(`[${ORIGINAL}tabindex]`);
 	for (const el of Array.from(buttons)) {
 		if (keep.has(el) || el.closest(".callout") !== callout) continue;
-		for (const name of ["tabindex", "role", "aria-label", "aria-expanded", "data-gc-focusable"]) {
-			restoreAttribute(el, name);
-		}
+		restoreButton(el);
 	}
 }
 
@@ -315,6 +362,7 @@ function syncButtons(callout: HTMLElement, images: HTMLImageElement[], title: HT
 	const keep = new Set<HTMLElement>(images);
 	if (fold) keep.add(fold);
 	restoreButtons(callout, keep);
+	if (images.length) previousOpeners.set(callout, images);
 	if (fold && title) {
 		setOwnedAttribute(fold, "tabindex", "0");
 		setOwnedAttribute(fold, "role", "button");
@@ -414,6 +462,7 @@ export function cleanupEnhancedGalleries(root: ParentNode = document): void {
 	for (const callout of Array.from(root.querySelectorAll<HTMLElement>(`.callout.${GALLERY_MARKER}`))) {
 		safeUnenhance(callout);
 	}
+	restoreOrphanedOpeners(root);
 }
 
 export function eventElement(evt: Event): Element | null {
@@ -429,10 +478,15 @@ export function trackFoldClick(target: Element): void {
 	if (!title || !callout || title.parentElement !== callout) return;
 	const fold = directChild(title, "callout-fold");
 	if (!fold?.hasAttribute(ORIGINAL + "aria-expanded")) return;
-	callout.win.requestAnimationFrame(() => {
-		if (fold.isConnected && fold.hasAttribute(ORIGINAL + "aria-expanded") && galleryCalloutOf(fold) === callout) {
-			syncExpanded(callout, fold);
-		}
+	// Obsidian can defer a title text click until a timer after the first frame.
+	// Queue behind that timer, checking ownership again after each async boundary.
+	const owned = () => fold.isConnected && galleryCalloutOf(fold) === callout && isOwnedFold(fold, callout);
+	const win = callout.win;
+	win.requestAnimationFrame(() => {
+		if (!owned()) return;
+		win.setTimeout(() => {
+			if (owned()) syncExpanded(callout, fold);
+		}, 0);
 	});
 }
 
@@ -511,11 +565,13 @@ export function syncCalloutState(callout: HTMLElement, settings: GallerySettings
 	const type = settings.calloutType;
 	const items = isActiveTypeCallout(callout, type) ? ownedItems(callout) : null;
 	if (!items || type === null) {
-		unenhanceCallout(callout);
+		if (callout.hasAttribute(ORIGINAL + "class")) unenhanceCallout(callout);
+		else restoreOrphanedOpeners(callout);
 		return;
 	}
 	rememberAttribute(callout, "class");
 	callout.addClass(GALLERY_MARKER);
+	callout.toggleClass(SINGLE_ICON_CLASS, useSingleIcon);
 	callout.toggleClass(LONE_CLASS, items.length === 1);
 	const meta = parseGalleryMeta(callout.getAttribute("data-callout-metadata"));
 	const title = directChild(callout, "callout-title");

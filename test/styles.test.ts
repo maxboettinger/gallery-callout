@@ -417,9 +417,11 @@ describe("lone items, tiles and fit", () => {
 		expect(gallery.some((s) => s.includes(`.${LONE}`))).toBe(true);
 	});
 
-	it("removes the lone class on cleanup with the other marker classes", () => {
+	it("restores the lone and icon classes on cleanup with the other marker classes", () => {
 		const restore = /for \(const cls of \[([^\]]*)\]\) el\.toggleClass\(cls, classes\.includes\(cls\)\);/.exec(enhance);
-		expect(restore?.[1]?.split(",").map((s) => s.trim())).toEqual(["GALLERY_MARKER", '"gc-no-title"', "LONE_CLASS"]);
+		expect(restore?.[1]?.split(",").map((s) => s.trim())).toEqual([
+			"GALLERY_MARKER", '"gc-no-title"', "LONE_CLASS", "SINGLE_ICON_CLASS",
+		]);
 	});
 
 	it("hides line breaks between items at both item levels", () => {
@@ -487,6 +489,15 @@ describe("titles and folds", () => {
 			}
 		}
 		expect(rulesWith(/display: none/, /> \.callout-title$/)).toHaveLength(1);
+	});
+
+	it("uses the single image icon only for galleries with the compatibility class", () => {
+		const icons = rulesWith(/--callout-icon:/);
+		const icon = (classes: string[]) => icons
+			.filter((rule) => applies(rule, titled(["title"], classes)))
+			.at(-1)?.body.match(/--callout-icon:\s*([^;]+)/)?.[1];
+		expect(icon([])).toBe("lucide-images");
+		expect(icon(["gc-single-image-icon"])).toBe("lucide-image");
 	});
 
 	it("removes only the callout icon under plain and keeps the fold indicator", () => {
