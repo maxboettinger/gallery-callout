@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
+/// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
+import fixture02 from "./fixtures/vault/02-commands.md?raw";
+import fixture02b from "./fixtures/vault/02b-commands-unclosed-fence.md?raw";
 import {
 	buildGalleryCallout,
 	buildSelectionReplacement,
@@ -768,11 +770,8 @@ describe("planScaffoldInsert", () => {
 });
 
 describe("fixture 02-commands", () => {
-	const doc = readFileSync(new URL("./fixtures/vault/02-commands.md", import.meta.url), "utf8");
-	const unclosed = readFileSync(
-		new URL("./fixtures/vault/02b-commands-unclosed-fence.md", import.meta.url),
-		"utf8"
-	);
+	const doc = fixture02;
+	const unclosed = fixture02b;
 	// Fixture positions use 1-based editor line numbers and 0-based columns.
 	const range = (text: string, a: [number, number], b: [number, number]): [number, number] => [
 		at(text, a[0] - 1, a[1]),
