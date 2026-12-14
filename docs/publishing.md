@@ -43,8 +43,7 @@ Check these points again before you start.
 
    This updates `package.json` and `package-lock.json`. The `version` script also updates and stages `manifest.json` and `versions.json`.
 3. Check that all four files contain the new version, that `versions.json` maps it to the approved minimum and that its older entries are unchanged. Then commit the four files.
-4. Update the release notice and install section in the README for the new release.
-5. Repeat the full check from step 1.
+4. Repeat the full check from step 1. Keep the README's release notice and install instructions tied to the current public release.
 
 ## 3. Preview the branch
 
@@ -65,6 +64,7 @@ Check these points again before you start.
 3. Check that the draft contains exactly `main.js`, `manifest.json` and `styles.css`.
 4. Compare the SHA-256 of the draft's `main.js` with a clean production build of the tagged commit, made with the workflow's Node.js version. Compare the other two files with that commit. Stop if anything differs.
 5. Write the release notes and publish the draft.
+6. Open the public [latest release](https://github.com/maxboettinger/gallery-callout/releases/latest). Verify that it shows the approved version and that all three downloads match the files you checked in the draft. Only then update the README's release notice and install instructions.
 
 ## 5. Submit
 

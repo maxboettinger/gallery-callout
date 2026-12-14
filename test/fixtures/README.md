@@ -1,6 +1,6 @@
 # Fixture vault and live-check protocol
 
-`vault/` holds synthetic notes and assets for checks 4 to 14 of the [public readiness specification](../../docs/superpowers/specs/2026-12-14-public-readiness-design.md#acceptance-criteria). No live result is recorded here yet. Every check starts as `not run`.
+`vault/` holds synthetic notes and assets for [checks 4 to 14](#checks). The tables below give the inputs and expected results for each check. Copy them for each run and start every check as `not run`.
 
 ## Contents
 

@@ -5,10 +5,12 @@
 
 Gallery Callout is an Obsidian plugin that turns a callout of ordinary image embeds into a grid, masonry or carousel gallery with an image viewer.
 
-![Grid gallery in Reading view with one missing image](docs/img/grid-reading-view.png)
+> [!WARNING]
+> In [0.1.0](https://github.com/maxboettinger/gallery-callout/releases/tag/0.1.0), "Turn selected images into gallery" **replaces the entire selection** when it finds an image. You lose selected text and other content outside the image embeds. Select only image embeds in this release.
 
-> [!IMPORTANT]
-> This README describes the development version. The latest published release is [0.1.0](https://github.com/maxboettinger/gallery-callout/releases/tag/0.1.0), which is older. It has the three layouts, the viewer and the first two commands. It lacks `plain`, `title`, `tile`, `fit`, the callout type setting, "Copy as gallery", pane-based columns and keyboard access to images and folds.
+This README describes the development version. The latest published release, 0.1.0, has the three layouts, the viewer and the first two commands. It lacks the selection checks described below, `plain`, `title`, `tile`, `fit`, the callout type setting, "Copy as gallery", pane-based columns and keyboard access to images and folds.
+
+![Grid gallery in Reading view with one missing image](docs/img/grid-reading-view.png)
 
 ## Install
 
@@ -75,15 +77,15 @@ Captions below thumbnails are off by default. The setting affects thumbnails onl
 
 ## Commands
 
-All three commands work in the editor and write the active [callout type](#callout-type). They need a single cursor or selection.
+In the development version, all three commands work in the editor and write the active [callout type](#callout-type). They need a single cursor or selection.
 
 | Command | Available when | Result |
 |---|---|---|
 | Insert gallery | Nothing is selected | Adds an empty gallery at the cursor. Text before and after the cursor stays on its own lines outside the callout. |
-| Turn selected images into gallery | The selection consists of whole lines with one image each. Blank lines are allowed. | Replaces the selection with a gallery. |
-| Copy as gallery | The selection contains images and other content, partial lines or several images on a line | Copies a gallery to the clipboard and leaves the note unchanged. |
+| Turn selected images into gallery | The selection consists of whole lines with one eligible image each, starting at column zero. Blank lines are allowed. | Replaces the selection with a gallery. |
+| Copy as gallery | The selection includes at least one complete eligible image embed alongside other content, partial lines or several images on a line | Copies a gallery to the clipboard and leaves the note unchanged. |
 
-Both selection commands keep each embed exactly as written, in order. "Copy as gallery" copies Markdown like this:
+Both selection commands keep eligible embeds exactly as written, in order. "Copy as gallery" copies Markdown like this:
 
 ```markdown
 > [!gallery]
@@ -91,7 +93,9 @@ Both selection commands keep each embed exactly as written, in order. "Copy as g
 > ![A caption](b.png)
 ```
 
-The commands skip images in code, comments, `$$` math, HTML blocks, frontmatter and links. They also skip note and PDF embeds. Indented images and images in lists can only be copied, because converting them could break the list. Two cases are not recognized: math between single `$` signs, and link reference titles that span several lines. Check the result if your selection contains either.
+The commands look for image embeds in the note's Markdown. They skip note and PDF embeds and try to exclude images in code, comments, `$$` math, HTML blocks, frontmatter and links. When the scanner recognizes an HTML comment, it skips past blank lines until `-->` or the end of the note. Indentation or a list marker can limit a selection to copying or make both commands unavailable.
+
+The scanner can interpret Markdown differently from Obsidian. For example, it can pick up image syntax in math between single `$` signs or in a link reference title that spans lines. Check the selected Markdown before converting it and the copied gallery before sharing it.
 
 ## Image viewer
 
@@ -140,6 +144,8 @@ Each vault has one active type. Change it if another plugin or theme already use
 
 From then on, only `[!photo-gallery]` callouts become galleries, and the commands write that type. Callouts of the previous type render as normal callouts. Your notes are not changed, so existing galleries need the new type if you want to keep them.
 
+If the plugin loads an invalid saved type, callouts stay native and all three commands are unavailable. Enter a valid type in settings and select **Apply** to enable galleries and commands again.
+
 ![Masonry gallery with two columns](docs/img/masonry-reading-view.png)
 
 ## Without the plugin
@@ -163,17 +169,14 @@ Galleries are ordinary callouts with ordinary embeds. If you disable or uninstal
 
 ## Development
 
-The repository root is the plugin folder. Clone it into a vault you use only for development:
+Start with a checked-out revision that includes the changes described here. A fresh clone of the default branch may lack the selection checks. Run these commands from the repository root.
 
 ```bash
-cd <vault>/.obsidian/plugins/
-git clone https://github.com/maxboettinger/gallery-callout.git
-cd gallery-callout
 npm ci
 npm run dev     # rebuilds main.js on change
 ```
 
-Reload the plugin in Obsidian after a rebuild.
+Copy `main.js`, `manifest.json` and `styles.css` from that checkout into `<vault>/.obsidian/plugins/gallery-callout/` in a development vault. Enable Gallery Callout there. After a rebuild, copy the files again and reload the plugin.
 
 - `npm run build` checks types and creates the production bundle.
 - `npm test` runs the unit and stylesheet tests.
