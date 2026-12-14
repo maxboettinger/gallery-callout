@@ -18,7 +18,7 @@
 - Everything registered through `this.registerDomEvent` / `this.registerEvent` / `ctx.addChild` so it dies with the plugin. Overlay must be removed on unload.
 - UI strings in sentence case (guideline + eslint rule).
 - All post-processor work must be idempotent and cheap. **Corrected by Task 2 spike (see `docs/superpowers/notes/2026-07-21-spike-findings.md`):** Live Preview does NOT rebuild the callout widget on mere cursor enter/leave — the same DOM node (and any enhancement children added to it) persists across cursor-only movement. The widget is only torn down and rebuilt (re-running the post-processor on fresh content) when the callout's underlying source text actually changes (e.g. editing a line inside it). Idempotency still matters (defensive coding, and because Reading View and Live Preview appear to share/cache the same rendered block), but it is not exercised by cursor movement alone.
-- Dev vault: `/Users/max/Documents/maxnet_remote` (the user's live vault — create only clearly-named test notes, delete them in Task 10; never touch other notes).
+- Dev vault: `/path/to/test-vault` (the user's live vault — create only clearly-named test notes, delete them in Task 10; never touch other notes).
 - Verification tooling: the **obsidian-cli skill** (invoke `Skill(obsidian-cli)` for exact commands: plugin reload, error capture, JS eval, DOM inspection, screenshots). Use it in every "verify in vault" step.
 - Commit after every task (conventional commits: `feat:`, `test:`, `docs:`, `chore:`, `ci:`).
 
@@ -261,16 +261,16 @@ Turn a callout of ordinary image embeds into a grid, masonry, or carousel galler
 
 - [ ] **Step 2: Install and build**
 
-Run: `cd /Users/max/github/gallery-callout && npm install && npm run build`
+Run: `cd /path/to/gallery-callout && npm install && npm run build`
 Expected: exits 0; `main.js` exists at repo root. Commit `package-lock.json` (do NOT gitignore it — CI uses `npm ci`).
 
 - [ ] **Step 3: Symlink into the vault + install hot-reload**
 
 ```bash
-ln -s /Users/max/github/gallery-callout "/Users/max/Documents/maxnet_remote/.obsidian/plugins/gallery-callout"
-mkdir -p "/Users/max/Documents/maxnet_remote/.obsidian/plugins/hot-reload"
-curl -sL -o "/Users/max/Documents/maxnet_remote/.obsidian/plugins/hot-reload/main.js" https://github.com/pjeby/hot-reload/releases/latest/download/main.js
-curl -sL -o "/Users/max/Documents/maxnet_remote/.obsidian/plugins/hot-reload/manifest.json" https://github.com/pjeby/hot-reload/releases/latest/download/manifest.json
+ln -s /path/to/gallery-callout "/path/to/test-vault/.obsidian/plugins/gallery-callout"
+mkdir -p "/path/to/test-vault/.obsidian/plugins/hot-reload"
+curl -sL -o "/path/to/test-vault/.obsidian/plugins/hot-reload/main.js" https://github.com/pjeby/hot-reload/releases/latest/download/main.js
+curl -sL -o "/path/to/test-vault/.obsidian/plugins/hot-reload/manifest.json" https://github.com/pjeby/hot-reload/releases/latest/download/manifest.json
 ```
 
 - [ ] **Step 4: Enable both plugins and verify load**
@@ -281,7 +281,7 @@ Expected: plugin enabled, zero errors captured.
 - [ ] **Step 5: Commit**
 
 ```bash
-cd /Users/max/github/gallery-callout && git add -A && git commit -m "chore: scaffold plugin (esbuild, tsc, eslint, vault symlink + hot-reload)"
+cd /path/to/gallery-callout && git add -A && git commit -m "chore: scaffold plugin (esbuild, tsc, eslint, vault symlink + hot-reload)"
 ```
 
 ---
@@ -293,7 +293,7 @@ The architecture assumes (a) post-processors fire for callout widgets in Live Pr
 **Files:**
 - Modify: `src/main.ts` (temporary logging — reverted at end of task)
 - Create: `docs/superpowers/notes/2026-07-21-spike-findings.md`
-- Create (vault): `/Users/max/Documents/maxnet_remote/gallery-callout-test.md`
+- Create (vault): `/path/to/test-vault/gallery-callout-test.md`
 
 **Interfaces:**
 - Produces: verified facts for Tasks 5–8 (DOM shape, LP post-processor behavior), recorded in the findings doc.
@@ -316,15 +316,15 @@ this.registerMarkdownPostProcessor((el, ctx) => {
 
 - [ ] **Step 2: Create the vault test note**
 
-Write `/Users/max/Documents/maxnet_remote/gallery-callout-test.md`:
+Write `/path/to/test-vault/gallery-callout-test.md`:
 
 ````markdown
 # gallery-callout test
 
 > [!gallery]
 > ![](https://picsum.photos/id/1015/600/400)
-> ![[Bildschirmfoto 2026-07-07 um 09.26.01.png]]
-> ![[Bildschirmfoto 2026-07-07 um 09.27.23.png|A real caption]]
+> ![[sample-1.png]]
+> ![[sample-2.png|A real caption]]
 > ![[does-not-exist.png]]
 ````
 
@@ -1385,7 +1385,7 @@ git add -A && git commit -m "chore: lint clean, mobile emulation + edge-case fix
 **Files:**
 - Create: `.github/workflows/release.yml`
 - Modify: `README.md`
-- Modify (vault): `90 - ⚙️ Utils/93 - Static/931 - Obsidian Definitions.md`
+- Modify (vault): `Notes/Obsidian Definitions.md`
 - Delete (vault): `gallery-callout-test.md` (keep a copy of its content in the repo README examples first)
 
 **Interfaces:**
@@ -1437,11 +1437,11 @@ Rewrite `README.md` with: what it does (one paragraph + a screenshot placeholder
 
 - [ ] **Step 3: Update vault docs (required by AGENTS.md)**
 
-Read `90 - ⚙️ Utils/93 - Static/931 - Obsidian Definitions.md` and `931 - Note Authoring Style.md` first; then append a concise section documenting the gallery callout convention in that note's existing style (a short table of option tokens + one example block + a pointer to `~/github/gallery-callout` as the source, noting the symlink install). Commit the vault change separately in the vault repo with message `docs(vault): document gallery callout convention (931 - Obsidian Definitions)`.
+Read `Notes/Obsidian Definitions.md` and `Note Authoring Style.md` first; then append a concise section documenting the gallery callout convention in that note's existing style (a short table of option tokens + one example block + a pointer to `/path/to/gallery-callout` as the source, noting the symlink install). Commit the vault change separately in the vault repo with message `docs(vault): document gallery callout convention (Obsidian Definitions)`.
 
 - [ ] **Step 4: Delete the vault test note, final gate**
 
-Delete `/Users/max/Documents/maxnet_remote/gallery-callout-test.md`. Run `npm run build && npm test && npm run lint` one last time — all 0.
+Delete `/path/to/test-vault/gallery-callout-test.md`. Run `npm run build && npm test && npm run lint` one last time — all 0.
 
 - [ ] **Step 5: Commit and hand off to Max**
 
@@ -1452,7 +1452,7 @@ git add -A && git commit -m "ci: release workflow; docs: full README"
 Then print (do NOT run — Max runs external/irreversible apply steps himself) the exact commands to publish:
 
 ```bash
-cd ~/github/gallery-callout
+cd /path/to/gallery-callout
 gh repo create gallery-callout --public --source=. --push
 git tag 0.1.0 && git push origin 0.1.0   # triggers the draft-release workflow
 # then: review + publish the draft release on GitHub → installable via BRAT (maxboettinger/gallery-callout)
