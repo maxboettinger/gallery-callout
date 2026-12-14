@@ -5,6 +5,7 @@ import {
 	Setting,
 	SettingDefinitionItem,
 } from "obsidian";
+import { DEFAULT_CALLOUT_TYPE } from "./options";
 import type { GalleryMode, ThumbHeight } from "./options";
 import type GalleryCalloutPlugin from "./main";
 
@@ -14,6 +15,9 @@ export interface GallerySettings {
 	defaultHeight: ThumbHeight;
 	thumbCaptions: boolean;
 	lightbox: boolean;
+	/** The one active callout type. Null while the saved value is invalid: generation
+	 *  (and, from enhancement on, plugin treatment) stays off until it is corrected. */
+	calloutType: string | null;
 }
 
 export const DEFAULT_SETTINGS: GallerySettings = {
@@ -22,6 +26,7 @@ export const DEFAULT_SETTINGS: GallerySettings = {
 	defaultHeight: "medium",
 	thumbCaptions: false,
 	lightbox: true,
+	calloutType: DEFAULT_CALLOUT_TYPE,
 };
 
 const HEIGHT_PX: Record<ThumbHeight, string> = {

@@ -1,24 +1,480 @@
+// Pure helpers behind the editor commands. DOM-free and editor-free: main.ts reads the
+// document text and selection, these functions decide, and main.ts applies the result.
+//
+// The scanner is deliberately conservative. Anything it cannot place with certainty
+// (code, comments, HTML, frontmatter, link labels, malformed syntax) is not an eligible
+// embed, so uncertain input is never converted.
+
 /** Callout header plus one empty quoted line, ready for the first embed. */
-export const GALLERY_SCAFFOLD = "> [!gallery]\n> ";
+export function galleryScaffold(type: string): string {
+	return `> [!${type}]\n> `;
+}
 
 /** Obsidian's accepted image-embed formats. */
 const IMAGE_EXT = /\.(avif|bmp|gif|jpe?g|png|svg|webp)$/i;
 
-const EMBED = /!\[\[[^\][]*\]\]|!\[[^\]]*\]\([^)]*\)/g;
-
-/** Image embeds found in `text`, verbatim and in order. Wiki embeds count only when
- *  their target (before any `|display` or `#anchor`) has an image extension, so note
- *  and PDF embeds in a selection are not swept into a gallery. Markdown `![](...)`
- *  embeds are always images by construction. */
-export function extractImageEmbeds(text: string): string[] {
-	return (text.match(EMBED) ?? []).filter((embed) => {
-		if (!embed.startsWith("![[")) return true;
-		const target = embed.slice(3, -2).split(/[|#]/)[0];
-		return IMAGE_EXT.test(target);
-	});
+/** True when a wiki embed target names an image file, after dropping any `|display`
+ *  and `#anchor` suffix. Notes, PDFs and extensionless targets are not images. */
+export function isImageTarget(target: string): boolean {
+	const path = target.split(/[|#]/)[0] ?? "";
+	return IMAGE_EXT.test(path.trim());
 }
 
-/** A default (token-less) gallery callout with one quoted line per embed. */
-export function buildGalleryCallout(embeds: string[]): string {
-	return ["> [!gallery]", ...embeds.map((embed) => `> ${embed}`)].join("\n");
+/** Markdown destinations: an image file, a `data:image/` URI, or a URL whose last path
+ *  segment has no extension. Relative extensionless paths are notes. */
+function isImageDestination(destination: string): boolean {
+	if (/^data:image\//i.test(destination)) return true;
+	const path = destination.split(/[?#]/)[0] ?? "";
+	const url = /^[a-z][a-z0-9+.-]*:\/\/[^/]*(.*)$/i.exec(path);
+	if (url) {
+		const segment = (url[1] ?? "").split("/").pop() ?? "";
+		if (!segment.includes(".")) return true;
+	}
+	return isImageTarget(path);
+}
+
+/** One embed the scanner found, with offsets into the scanned text. */
+interface EmbedSpan {
+	start: number;
+	end: number;
+	text: string;
+	eligible: boolean;
+}
+
+interface Line {
+	start: number;
+	/** Content end, before any `\r\n` or `\n`. */
+	end: number;
+	text: string;
+}
+
+function splitLines(doc: string): Line[] {
+	const lines: Line[] = [];
+	let start = 0;
+	for (;;) {
+		const nl = doc.indexOf("\n", start);
+		const rawEnd = nl === -1 ? doc.length : nl;
+		const end = rawEnd > start && doc[rawEnd - 1] === "\r" ? rawEnd - 1 : rawEnd;
+		lines.push({ start, end, text: doc.slice(start, end) });
+		if (nl === -1) return lines;
+		start = nl + 1;
+	}
+}
+
+const isBlank = (text: string): boolean => text.trim() === "";
+
+/** Quote depth and the rest of the line after list and quote markers. */
+function containerPrefix(text: string): { depth: number; rest: string } {
+	let depth = 0;
+	let rest = text;
+	for (;;) {
+		const quote = /^ {0,3}> ?/.exec(rest);
+		if (quote) {
+			depth++;
+			rest = rest.slice(quote[0].length);
+			continue;
+		}
+		const list = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: +|$)/.exec(rest);
+		if (list) {
+			rest = rest.slice(list[0].length);
+			continue;
+		}
+		return { depth, rest };
+	}
+}
+
+function quoteDepth(text: string): number {
+	let depth = 0;
+	let rest = text;
+	let quote: RegExpExecArray | null;
+	while ((quote = /^ {0,3}> ?/.exec(rest))) {
+		depth++;
+		rest = rest.slice(quote[0].length);
+	}
+	return depth;
+}
+
+/** Strip up to `depth` quote markers; null when the line has fewer. */
+function stripQuotes(text: string, depth: number): string | null {
+	let rest = text;
+	for (let i = 0; i < depth; i++) {
+		const quote = /^ {0,3}> ?/.exec(rest);
+		if (!quote) return null;
+		rest = rest.slice(quote[0].length);
+	}
+	return rest;
+}
+
+const isQuoteLine = (text: string): boolean => /^ {0,3}>/.test(text);
+
+/** Marks each line as prose (scanned for embeds) or not: fenced and indented code,
+ *  frontmatter and HTML blocks are never scanned. An unclosed fence runs to EOF. */
+function proseLines(lines: Line[]): boolean[] {
+	const prose = lines.map(() => false);
+	let fence: { char: string; length: number; depth: number } | null = null;
+	let html = false;
+	let i = 0;
+	if (lines[0]?.text.trimEnd() === "---") {
+		const close = lines.findIndex((l, n) => n > 0 && /^(---|\.\.\.)\s*$/.test(l.text));
+		i = close === -1 ? lines.length : close + 1;
+	}
+	for (; i < lines.length; i++) {
+		const text = lines[i]?.text ?? "";
+		if (fence) {
+			const rest = stripQuotes(text, fence.depth);
+			if (rest !== null && quoteDepth(text) >= fence.depth) {
+				const close = /^ {0,3}(`+|~+)\s*$/.exec(rest);
+				const run = close?.[1];
+				if (run && run[0] === fence.char && run.length >= fence.length) fence = null;
+				continue;
+			}
+			fence = null; // The enclosing quote ended, and the fence with it.
+		}
+		if (html) {
+			if (isBlank(text)) html = false;
+			continue;
+		}
+		if (isBlank(text)) continue;
+		const { depth, rest } = containerPrefix(text);
+		const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rest);
+		const run = open?.[1];
+		if (run && !(run[0] === "`" && (open?.[2] ?? "").includes("`"))) {
+			fence = { char: run[0] ?? "`", length: run.length, depth };
+			continue;
+		}
+		const content = stripQuotes(text, quoteDepth(text)) ?? text;
+		if (/^(?: {4}|\t| {0,3}\t)/.test(content)) continue; // Indented code, or unsure.
+		if (/^ {0,3}<[A-Za-z/!?]/.test(content)) {
+			html = true;
+			continue;
+		}
+		prose[i] = true;
+	}
+	return prose;
+}
+
+const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
+
+/** End of a `[...]` label starting at `open`, or -1 when it does not close. */
+function labelEnd(s: string, open: number): number {
+	let depth = 0;
+	for (let j = open; j < s.length; j++) {
+		const c = s[j];
+		if (c === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) j++;
+		else if (c === "[") depth++;
+		else if (c === "]" && --depth === 0) return j + 1;
+	}
+	return -1;
+}
+
+/** A `(destination "title")` starting at `open`, on one line. */
+function parseDestination(s: string, open: number): { end: number; destination: string } | null {
+	let j = open + 1;
+	while (s[j] === " " || s[j] === "\t") j++;
+	let destination: string;
+	if (s[j] === "<") {
+		const close = s.slice(j + 1).search(/[<>\n]/);
+		if (close === -1 || s[j + 1 + close] !== ">") return null;
+		destination = s.slice(j + 1, j + 1 + close);
+		j += close + 2;
+	} else {
+		const start = j;
+		let depth = 0;
+		for (; j < s.length; j++) {
+			const c = s[j] ?? "";
+			if (c === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) j++;
+			else if (c <= " ") break;
+			else if (c === "(") depth++;
+			else if (c === ")" && depth-- === 0) break;
+		}
+		if (depth > 0) return null;
+		destination = s.slice(start, j);
+	}
+	const spaced = s[j] === " " || s[j] === "\t";
+	while (s[j] === " " || s[j] === "\t") j++;
+	const quote = s[j];
+	if (spaced && (quote === '"' || quote === "'" || quote === "(")) {
+		const closer = quote === "(" ? ")" : quote;
+		for (j++; j < s.length && s[j] !== closer; j++) {
+			if (s[j] === "\n") return null;
+			if (s[j] === "\\") j++;
+		}
+		if (s[j] !== closer) return null;
+		j++;
+		while (s[j] === " " || s[j] === "\t") j++;
+	}
+	return s[j] === ")" ? { end: j + 1, destination } : null;
+}
+
+/** Index after the next run of exactly `length` backticks from `from`, or -1. */
+function codeSpanEnd(s: string, from: number, length: number): number {
+	for (let j = from; j < s.length; ) {
+		if (s[j] !== "`") {
+			j++;
+			continue;
+		}
+		let k = j;
+		while (s[k] === "`") k++;
+		if (k - j === length) return k;
+		j = k;
+	}
+	return -1;
+}
+
+/** Scans one paragraph-like chunk. Returns whether an Obsidian `%%` comment is still
+ *  open at its end, which carries into the next chunk. */
+function scanChunk(s: string, base: number, inComment: boolean, out: EmbedSpan[]): boolean {
+	let i = 0;
+	while (i < s.length) {
+		if (inComment) {
+			const close = s.indexOf("%%", i);
+			if (close === -1) return true;
+			i = close + 2;
+			inComment = false;
+			continue;
+		}
+		const c = s[i];
+		if (c === "\\") {
+			i += ASCII_PUNCT.test(s[i + 1] ?? "") ? 2 : 1;
+		} else if (c === "`") {
+			let k = i;
+			while (s[k] === "`") k++;
+			const end = codeSpanEnd(s, k, k - i);
+			i = end === -1 ? k : end;
+		} else if (s.startsWith("%%", i)) {
+			inComment = true;
+			i += 2;
+		} else if (s.startsWith("<!--", i)) {
+			const close = s.indexOf("-->", i + 4);
+			i = close === -1 ? s.length : close + 3;
+		} else if (s.startsWith("![", i)) {
+			const wiki = /^!\[\[([^\][\n]*)\]\]/.exec(s.slice(i));
+			if (wiki) {
+				const end = i + wiki[0].length;
+				const eligible = isImageTarget(wiki[1] ?? "");
+				out.push({ start: base + i, end: base + end, text: wiki[0], eligible });
+				i = end;
+				continue;
+			}
+			const label = labelEnd(s, i + 1);
+			if (label === -1) {
+				i++;
+				continue;
+			}
+			const dest = s[label] === "(" ? parseDestination(s, label) : null;
+			if (dest) {
+				out.push({
+					start: base + i,
+					end: base + dest.end,
+					text: s.slice(i, dest.end),
+					eligible: isImageDestination(dest.destination),
+				});
+				i = dest.end;
+			} else {
+				i = label; // Not an image we understand: skip its label as a whole.
+			}
+		} else if (c === "[") {
+			// Link labels (and wiki links) enclose whatever is inside them.
+			const label = labelEnd(s, i);
+			if (label === -1) {
+				i++;
+				continue;
+			}
+			i = label;
+			const dest = s[i] === "(" ? parseDestination(s, i) : null;
+			if (dest) i = dest.end;
+		} else {
+			i++;
+		}
+	}
+	return inComment;
+}
+
+function scanDocument(doc: string): { lines: Line[]; spans: EmbedSpan[] } {
+	const lines = splitLines(doc);
+	const prose = proseLines(lines);
+	const spans: EmbedSpan[] = [];
+	let inComment = false;
+	for (let i = 0; i < lines.length; ) {
+		if (!prose[i] || isBlank(lines[i]?.text ?? "")) {
+			// A comment stays open across blank lines; code lines are not scanned.
+			i++;
+			continue;
+		}
+		let j = i;
+		while (j + 1 < lines.length && prose[j + 1] && !isBlank(lines[j + 1]?.text ?? "")) j++;
+		const start = lines[i]?.start ?? 0;
+		const end = lines[j]?.end ?? start;
+		inComment = scanChunk(doc.slice(start, end), start, inComment, spans);
+		i = j + 1;
+	}
+	return { lines, spans };
+}
+
+/** Image embeds found in `text`, verbatim and in order: the whole-text case of the
+ *  selection scanner. Embeds in code, comments or link labels are skipped. */
+export function extractImageEmbeds(text: string): string[] {
+	return scanDocument(text)
+		.spans.filter((span) => span.eligible)
+		.map((span) => span.text);
+}
+
+/** A gallery callout of `type` with one quoted line per embed. */
+export function buildGalleryCallout(embeds: string[], type: string, eol = "\n"): string {
+	return [`> [!${type}]`, ...embeds.map((embed) => `> ${embed}`)].join(eol);
+}
+
+/** The first line ending in `text`, `\n` when there is none. */
+export function detectLineEnding(text: string): "\r\n" | "\n" {
+	const nl = text.indexOf("\n");
+	return nl > 0 && text[nl - 1] === "\r" ? "\r\n" : "\n";
+}
+
+/** Offset of an editor position (0-based line, column without `\r`), or null when the
+ *  position does not exist in `doc`. */
+export function positionToOffset(doc: string, line: number, ch: number): number | null {
+	const target = splitLines(doc)[line];
+	if (!target || ch < 0 || target.start + ch > target.end) return null;
+	return target.start + ch;
+}
+
+/** Editor position of an offset. An offset between `\r` and `\n` maps to the line end. */
+export function offsetToPosition(doc: string, offset: number): { line: number; ch: number } {
+	const lines = splitLines(doc);
+	let line = 0;
+	while (line + 1 < lines.length && (lines[line + 1]?.start ?? 0) <= offset) line++;
+	const current = lines[line] ?? { start: 0, end: 0 };
+	return { line, ch: Math.min(offset, current.end) - current.start };
+}
+
+export type SelectionKind = "images" | "mixed" | "none";
+
+export interface SelectionClass {
+	/** `images`: whole lines with one eligible embed each, safe to convert in place.
+	 *  `mixed`: intact eligible embeds among other content, only for copying.
+	 *  `none`: no intact eligible embed. */
+	kind: SelectionKind;
+	/** Eligible embeds fully inside the selection, verbatim and in order. */
+	embeds: string[];
+}
+
+/** Classifies the selection `[from, to)` of `doc` (either order) by scanning the whole
+ *  document, so fences, code spans and links outside the selection still count. */
+export function classifySelection(doc: string, from: number, to: number): SelectionClass {
+	if (from > to) [from, to] = [to, from];
+	if (from < 0 || to > doc.length) return { kind: "none", embeds: [] };
+	const { lines, spans } = scanDocument(doc);
+	const inside = spans.filter((span) => span.eligible && span.start >= from && span.end <= to);
+	const embeds = inside.map((span) => span.text);
+	if (embeds.length === 0) return { kind: "none", embeds };
+	return { kind: isWholeImageLines(doc, from, to, lines, inside) ? "images" : "mixed", embeds };
+}
+
+function isWholeImageLines(
+	doc: string,
+	from: number,
+	to: number,
+	lines: Line[],
+	inside: EmbedSpan[]
+): boolean {
+	if (from > 0 && doc[from - 1] !== "\n") return false;
+	const consumedNewline = doc[to - 1] === "\n";
+	const atLineEnd = to === doc.length || doc.startsWith("\n", to) || doc.startsWith("\r\n", to);
+	if (!consumedNewline && !atLineEnd) return false;
+	for (const line of lines) {
+		if (line.start < from) continue;
+		if (line.start >= to) break;
+		if (line.end > to) return false; // Guard: never accept a partly selected line.
+		const own = inside.filter((span) => span.start >= line.start && span.end <= line.end);
+		if (own.length === 0) {
+			if (!isBlank(line.text)) return false;
+			continue;
+		}
+		const span = own[0];
+		if (own.length > 1 || !span) return false;
+		const before = doc.slice(line.start, span.start);
+		const after = doc.slice(span.end, line.end);
+		if (!isBlank(before) || !isBlank(after)) return false;
+	}
+	return true;
+}
+
+/** A replacement of `[from, to)` in the document. */
+export interface TextEdit {
+	from: number;
+	to: number;
+	text: string;
+}
+
+/** The edit that turns an `images` selection into a gallery callout of `type`, or null
+ *  for any other selection. The callout replaces exactly the selection. A boundary
+ *  newline, selected or not, ends the callout once, and a blank line separates it from
+ *  nonblank following content (and from a quote right above it). */
+export function buildSelectionReplacement(
+	doc: string,
+	from: number,
+	to: number,
+	type: string
+): TextEdit | null {
+	if (from > to) [from, to] = [to, from];
+	const selection = classifySelection(doc, from, to);
+	if (selection.kind !== "images") return null;
+	const selected = doc.slice(from, to);
+	const after = doc.slice(to);
+	const sample = selected.includes("\n") ? selected : after.includes("\n") ? after : doc;
+	const eol = detectLineEnding(sample);
+	let text = buildGalleryCallout(selection.embeds, type, eol);
+	let following: string | null;
+	if (doc[to - 1] === "\n") {
+		text += eol;
+		following = to < doc.length ? lineAt(doc, to) : null;
+	} else {
+		const nl = doc.indexOf("\n", to);
+		following = nl === -1 ? null : lineAt(doc, nl + 1);
+	}
+	if (following !== null && !isBlank(following)) text += eol;
+	if (from > 0 && isQuoteLine(lineAt(doc, lineStart(doc, from - 1)))) text = eol + text;
+	return { from, to, text };
+}
+
+function lineStart(doc: string, offset: number): number {
+	return doc.lastIndexOf("\n", offset - 1) + 1;
+}
+
+/** Text of the line starting at `start`, without its line ending. */
+function lineAt(doc: string, start: number): string {
+	const nl = doc.indexOf("\n", start);
+	return doc.slice(start, nl === -1 ? doc.length : nl).replace(/\r$/, "");
+}
+
+export interface ScaffoldPlan {
+	/** Replacement for the whole cursor line. */
+	text: string;
+	/** Cursor line after the edit, relative to the original cursor line. */
+	cursorLine: number;
+	cursorCh: number;
+}
+
+/** Plans "Insert gallery" on the cursor line split into `prefix` and `suffix`. Both
+ *  halves stay verbatim on their own lines, the scaffold goes between them, and a blank
+ *  line separates it from following content: the suffix, or the next line when the
+ *  suffix is empty (`followingLine` null at EOF). A quote line right above the scaffold
+ *  (the prefix, else `previousLine`) also gets a blank line so the callout stays its
+ *  own block. */
+export function planScaffoldInsert(
+	prefix: string,
+	suffix: string,
+	followingLine: string | null,
+	type: string,
+	options: { previousLine?: string | null; eol?: string } = {}
+): ScaffoldPlan {
+	const lines: string[] = [];
+	if (prefix !== "") lines.push(prefix);
+	const above = prefix !== "" ? prefix : options.previousLine;
+	if (above != null && isQuoteLine(above)) lines.push("");
+	const cursorLine = lines.length + 1;
+	lines.push(`> [!${type}]`, "> ");
+	if (suffix !== "") lines.push("", suffix);
+	else if (followingLine !== null && !isBlank(followingLine)) lines.push("");
+	return { text: lines.join(options.eol ?? "\n"), cursorLine, cursorCh: 2 };
 }

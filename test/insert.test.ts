@@ -1,9 +1,58 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildGalleryCallout, extractImageEmbeds, GALLERY_SCAFFOLD } from "../src/insert";
+import {
+	buildGalleryCallout,
+	buildSelectionReplacement,
+	classifySelection,
+	detectLineEnding,
+	extractImageEmbeds,
+	galleryScaffold,
+	isImageTarget,
+	offsetToPosition,
+	planScaffoldInsert,
+	positionToOffset,
+} from "../src/insert";
 
-describe("GALLERY_SCAFFOLD", () => {
+/** Offset of `[line, ch]` with a 0-based line, as the editor reports it. */
+function at(doc: string, line: number, ch: number): number {
+	const offset = positionToOffset(doc, line, ch);
+	if (offset === null) throw new Error(`no position ${line}:${ch}`);
+	return offset;
+}
+
+function convert(doc: string, from: number, to: number, type = "gallery"): string | null {
+	const edit = buildSelectionReplacement(doc, from, to, type);
+	return edit ? doc.slice(0, edit.from) + edit.text + doc.slice(edit.to) : null;
+}
+
+describe("galleryScaffold", () => {
 	it("is a callout header plus one empty quoted line", () => {
-		expect(GALLERY_SCAFFOLD).toBe("> [!gallery]\n> ");
+		expect(galleryScaffold("gallery")).toBe("> [!gallery]\n> ");
+	});
+
+	it("uses the given callout type", () => {
+		expect(galleryScaffold("photo-gallery")).toBe("> [!photo-gallery]\n> ");
+	});
+});
+
+describe("isImageTarget", () => {
+	it("accepts image extensions in any case", () => {
+		expect(isImageTarget("photo.png")).toBe(true);
+		expect(isImageTarget("dir/SHOT.JPEG")).toBe(true);
+		expect(isImageTarget("a.avif")).toBe(true);
+	});
+
+	it("ignores display and anchor suffixes", () => {
+		expect(isImageTarget("photo.png|A caption")).toBe(true);
+		expect(isImageTarget("photo.png#anchor")).toBe(true);
+		expect(isImageTarget("note|alias.png")).toBe(false);
+	});
+
+	it("rejects notes, PDFs and extensionless targets", () => {
+		expect(isImageTarget("Some note")).toBe(false);
+		expect(isImageTarget("document.pdf")).toBe(false);
+		expect(isImageTarget("note.md")).toBe(false);
+		expect(isImageTarget("")).toBe(false);
 	});
 });
 
@@ -29,13 +78,36 @@ describe("extractImageEmbeds", () => {
 		expect(extractImageEmbeds("![[Some note|alias]]")).toEqual([]);
 	});
 
-	it("extracts markdown images verbatim", () => {
+	it("extracts markdown images verbatim, including extensionless URLs", () => {
 		expect(extractImageEmbeds("![](https://example.com/a.jpg)")).toEqual([
 			"![](https://example.com/a.jpg)",
 		]);
 		expect(extractImageEmbeds("![alt text](https://example.com/a)")).toEqual([
 			"![alt text](https://example.com/a)",
 		]);
+	});
+
+	it("rejects markdown embeds of notes and PDFs", () => {
+		expect(extractImageEmbeds("![](doc.pdf)")).toEqual([]);
+		expect(extractImageEmbeds("![](https://example.com/doc.pdf)")).toEqual([]);
+		expect(extractImageEmbeds("![](note.md)")).toEqual([]);
+		expect(extractImageEmbeds("![](sample-note)")).toEqual([]);
+	});
+
+	it("scans balanced parentheses in markdown destinations", () => {
+		expect(extractImageEmbeds("![](https://example.com/a_(1).png)")).toEqual([
+			"![](https://example.com/a_(1).png)",
+		]);
+		expect(extractImageEmbeds("![](assets/square_(1).svg) after")).toEqual([
+			"![](assets/square_(1).svg)",
+		]);
+	});
+
+	it("handles escaped delimiters and titles", () => {
+		expect(extractImageEmbeds("![a \\] b](x.png)")).toEqual(["![a \\] b](x.png)"]);
+		expect(extractImageEmbeds("![](x\\).png)")).toEqual(["![](x\\).png)"]);
+		expect(extractImageEmbeds('![](x.png "A title")')).toEqual(['![](x.png "A title")']);
+		expect(extractImageEmbeds("![](<my photo.png>)")).toEqual(["![](<my photo.png>)"]);
 	});
 
 	it("extracts multiple embeds in order of appearance from mixed text", () => {
@@ -47,19 +119,362 @@ describe("extractImageEmbeds", () => {
 		]);
 	});
 
+	it("skips code, escapes, comments and images inside links", () => {
+		expect(extractImageEmbeds("`![[a.png]]` ![[b.png]]")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("\\![[a.png]]")).toEqual([]);
+		expect(extractImageEmbeds("%% ![[a.png]] %% ![[b.png]]")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("[![x](a.png)](https://x.test)")).toEqual([]);
+		expect(extractImageEmbeds("```\n![[a.png]]\n```\n![[b.png]]")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("    ![[a.png]]")).toEqual([]);
+	});
+
+	it("rejects malformed embeds", () => {
+		expect(extractImageEmbeds("![[a.png]")).toEqual([]);
+		expect(extractImageEmbeds("![](a.png")).toEqual([]);
+		expect(extractImageEmbeds("![](a b.png)")).toEqual([]);
+	});
+
 	it("is case-insensitive about image extensions", () => {
 		expect(extractImageEmbeds("![[SHOT.PNG]]")).toEqual(["![[SHOT.PNG]]"]);
 	});
 });
 
 describe("buildGalleryCallout", () => {
-	it("wraps a single embed in a default gallery callout", () => {
-		expect(buildGalleryCallout(["![[a.png]]"])).toBe("> [!gallery]\n> ![[a.png]]");
+	it("wraps a single embed in a gallery callout", () => {
+		expect(buildGalleryCallout(["![[a.png]]"], "gallery")).toBe("> [!gallery]\n> ![[a.png]]");
 	});
 
 	it("puts each embed on its own quoted line", () => {
-		expect(buildGalleryCallout(["![[a.png]]", "![](https://x.test/b.jpg)"])).toBe(
+		expect(buildGalleryCallout(["![[a.png]]", "![](https://x.test/b.jpg)"], "gallery")).toBe(
 			"> [!gallery]\n> ![[a.png]]\n> ![](https://x.test/b.jpg)"
+		);
+	});
+
+	it("uses a custom type and line ending", () => {
+		expect(buildGalleryCallout(["![[a.png]]"], "photo-gallery", "\r\n")).toBe(
+			"> [!photo-gallery]\r\n> ![[a.png]]"
+		);
+	});
+});
+
+describe("positions", () => {
+	it("maps editor positions to offsets and back, ignoring CR", () => {
+		const doc = "ab\r\ncd\nef";
+		expect(positionToOffset(doc, 0, 2)).toBe(2);
+		expect(positionToOffset(doc, 1, 0)).toBe(4);
+		expect(positionToOffset(doc, 2, 2)).toBe(9);
+		expect(offsetToPosition(doc, 4)).toEqual({ line: 1, ch: 0 });
+		expect(offsetToPosition(doc, 9)).toEqual({ line: 2, ch: 2 });
+	});
+
+	it("rejects positions outside the document", () => {
+		expect(positionToOffset("ab", 0, 3)).toBeNull();
+		expect(positionToOffset("ab", 1, 0)).toBeNull();
+		expect(positionToOffset("ab\r\n", 0, 3)).toBeNull();
+	});
+
+	it("detects the line ending", () => {
+		expect(detectLineEnding("a\r\nb")).toBe("\r\n");
+		expect(detectLineEnding("a\nb")).toBe("\n");
+		expect(detectLineEnding("ab")).toBe("\n");
+	});
+});
+
+describe("classifySelection", () => {
+	it("returns images for whole embed lines with blank separators", () => {
+		const doc = "![[a.png]]\n\n![[b.png]]\n# H";
+		expect(classifySelection(doc, 0, at(doc, 2, 10))).toEqual({
+			kind: "images",
+			embeds: ["![[a.png]]", "![[b.png]]"],
+		});
+		expect(classifySelection(doc, 0, at(doc, 3, 0)).kind).toBe("images");
+	});
+
+	it("accepts reversed offsets", () => {
+		const doc = "![[a.png]]\n![[b.png]]";
+		expect(classifySelection(doc, doc.length, 0).kind).toBe("images");
+	});
+
+	it("accepts CRLF lines and an embed at EOF", () => {
+		const doc = "x\r\n![[a.png]]\r\n![[b.png]]";
+		expect(classifySelection(doc, at(doc, 1, 0), doc.length).kind).toBe("images");
+		expect(classifySelection(doc, at(doc, 1, 0), at(doc, 1, 10)).kind).toBe("images");
+	});
+
+	it("allows surrounding whitespace on an embed line", () => {
+		const doc = "  ![[a.png]]  \n";
+		expect(classifySelection(doc, 0, doc.length).kind).toBe("images");
+	});
+
+	it("requires the start at column zero and the end at a line boundary", () => {
+		const doc = "![[a.png]]\n![[b.png]]";
+		expect(classifySelection(doc, 1, doc.length)).toEqual({ kind: "mixed", embeds: ["![[b.png]]"] });
+		expect(classifySelection(doc, 0, at(doc, 1, 3))).toEqual({
+			kind: "mixed",
+			embeds: ["![[a.png]]"],
+		});
+		const spaced = "  ![[a.png]]";
+		expect(classifySelection(spaced, 2, spaced.length).kind).toBe("mixed");
+	});
+
+	it("returns mixed for prose, two embeds per line or an embed inside prose", () => {
+		expect(classifySelection("Notes\n![[a.png]]", 0, 16)).toEqual({
+			kind: "mixed",
+			embeds: ["![[a.png]]"],
+		});
+		const two = "![[a.png]] ![[b.png]]";
+		expect(classifySelection(two, 0, two.length)).toEqual({
+			kind: "mixed",
+			embeds: ["![[a.png]]", "![[b.png]]"],
+		});
+		const prose = "Before ![[a.png]] after";
+		expect(classifySelection(prose, 7, 17)).toEqual({ kind: "mixed", embeds: ["![[a.png]]"] });
+	});
+
+	it("leaves a linked image and a note embed out of mixed results", () => {
+		const doc = "![[a.png]]\n[![x](s.png)](https://x.test)\n![[b.png]]\n![[note]]";
+		expect(classifySelection(doc, 0, doc.length)).toEqual({
+			kind: "mixed",
+			embeds: ["![[a.png]]", "![[b.png]]"],
+		});
+	});
+
+	it("returns none for partial, linked, ineligible or malformed embeds", () => {
+		expect(classifySelection("![[a.png]]", 0, 8).kind).toBe("none");
+		const linked = "[![x](s.png)](https://x.test)";
+		expect(classifySelection(linked, 1, 12).kind).toBe("none");
+		expect(classifySelection("![[note]]\n![[a.pdf]]", 0, 20).kind).toBe("none");
+		expect(classifySelection("![[a.png]", 0, 9).kind).toBe("none");
+		expect(classifySelection("", 0, 0).kind).toBe("none");
+	});
+
+	it("uses fence delimiters outside the selection", () => {
+		const fenced = "```\n![[a.png]]\n```";
+		expect(classifySelection(fenced, 4, 14).kind).toBe("none");
+		const longer = "````\n```\n![[a.png]]\n````";
+		expect(classifySelection(longer, 9, 19).kind).toBe("none");
+		const tilde = "~~~\n![[a.png]]\n~~~";
+		expect(classifySelection(tilde, 4, 14).kind).toBe("none");
+		const mismatched = "~~~\n```\n![[a.png]]\n~~~\n![[b.png]]";
+		expect(classifySelection(mismatched, 8, 18).kind).toBe("none");
+		expect(classifySelection(mismatched, 23, 33).kind).toBe("images");
+	});
+
+	it("treats an unclosed fence as code through EOF", () => {
+		const doc = "```\n\n![[a.png]]";
+		expect(classifySelection(doc, 5, 15).kind).toBe("none");
+	});
+
+	it("treats a fence inside a quote or list item as code", () => {
+		expect(classifySelection("> ```\n> ![[a.png]]\n> ```", 6, 18).kind).toBe("none");
+		expect(classifySelection("- ```\n  ![[a.png]]\n  ```", 6, 18).kind).toBe("none");
+	});
+
+	it("ends a quoted fence when the quote ends", () => {
+		const doc = "> ```\n\n![[a.png]]";
+		expect(classifySelection(doc, 7, 17).kind).toBe("images");
+	});
+
+	it("skips inline code, escapes, indented code and comments", () => {
+		expect(classifySelection("`![[a.png]]`", 1, 11).kind).toBe("none");
+		expect(classifySelection("``x\n![[a.png]]\n``", 4, 14).kind).toBe("none");
+		expect(classifySelection("\\![[a.png]]", 0, 11).kind).toBe("none");
+		expect(classifySelection("    ![[a.png]]", 0, 14).kind).toBe("none");
+		expect(classifySelection("\t![[a.png]]", 0, 11).kind).toBe("none");
+		expect(classifySelection("%%\n![[a.png]]\n%%", 3, 13).kind).toBe("none");
+		expect(classifySelection("<!--\n![[a.png]]\n-->", 5, 15).kind).toBe("none");
+	});
+
+	it("skips frontmatter and HTML blocks", () => {
+		expect(classifySelection("---\n![[a.png]]\n---", 4, 14).kind).toBe("none");
+		expect(classifySelection("<div>\n![[a.png]]\n</div>", 6, 16).kind).toBe("none");
+	});
+});
+
+describe("buildSelectionReplacement", () => {
+	it("returns null for anything but an images selection", () => {
+		expect(buildSelectionReplacement("Notes ![[a.png]]", 0, 16, "gallery")).toBeNull();
+		expect(buildSelectionReplacement("![[note]]", 0, 9, "gallery")).toBeNull();
+	});
+
+	it("keeps a heading after the image outside the callout, with or without the newline", () => {
+		const doc = "![[a.png]]\n# Heading";
+		const expected = "> [!gallery]\n> ![[a.png]]\n\n# Heading";
+		expect(convert(doc, 0, 10)).toBe(expected);
+		expect(convert(doc, 0, 11)).toBe(expected);
+	});
+
+	it("does not add a second blank line before blank following content", () => {
+		const doc = "![[a.png]]\n\nText";
+		expect(convert(doc, 0, 10)).toBe("> [!gallery]\n> ![[a.png]]\n\nText");
+		expect(convert(doc, 0, 11)).toBe("> [!gallery]\n> ![[a.png]]\n\nText");
+	});
+
+	it("drops selected blank separators and preserves surrounding text", () => {
+		const doc = "Intro\n\n![[a.png]]\n\n![[b.png]]\n# H\nrest";
+		const from = at(doc, 2, 0);
+		const to = at(doc, 5, 0);
+		expect(convert(doc, from, to)).toBe(
+			"Intro\n\n> [!gallery]\n> ![[a.png]]\n> ![[b.png]]\n\n# H\nrest"
+		);
+	});
+
+	it("preserves CRLF", () => {
+		const doc = "a\r\n![[a.png]]\r\n![[b.png]]\r\n# H\r\n";
+		const from = at(doc, 1, 0);
+		expect(convert(doc, from, at(doc, 2, 10))).toBe(
+			"a\r\n> [!gallery]\r\n> ![[a.png]]\r\n> ![[b.png]]\r\n\r\n# H\r\n"
+		);
+		expect(convert(doc, from, at(doc, 3, 0))).toBe(
+			"a\r\n> [!gallery]\r\n> ![[a.png]]\r\n> ![[b.png]]\r\n\r\n# H\r\n"
+		);
+	});
+
+	it("converts the last line at EOF, with and without a final newline", () => {
+		expect(convert("x\n![[a.png]]", 2, 12)).toBe("x\n> [!gallery]\n> ![[a.png]]");
+		expect(convert("x\n![[a.png]]\n", 2, 13)).toBe("x\n> [!gallery]\n> ![[a.png]]\n");
+	});
+
+	it("separates the callout from a quote above it", () => {
+		expect(convert("> quote\n![[a.png]]", 8, 18)).toBe("> quote\n\n> [!gallery]\n> ![[a.png]]");
+	});
+
+	it("uses the given callout type", () => {
+		expect(convert("![[a.png]]", 0, 10, "photo-gallery")).toBe("> [!photo-gallery]\n> ![[a.png]]");
+	});
+});
+
+describe("planScaffoldInsert", () => {
+	it("splits a line mid-way and keeps both halves", () => {
+		expect(planScaffoldInsert("abc", "def", "next", "gallery")).toEqual({
+			text: "abc\n> [!gallery]\n> \n\ndef",
+			cursorLine: 2,
+			cursorCh: 2,
+		});
+	});
+
+	it("inserts before a line at its start", () => {
+		expect(planScaffoldInsert("", "abcdef", "next", "gallery")).toEqual({
+			text: "> [!gallery]\n> \n\nabcdef",
+			cursorLine: 1,
+			cursorCh: 2,
+		});
+	});
+
+	it("separates following content at line end", () => {
+		const plan = planScaffoldInsert("abcdef", "", "Following line.", "gallery");
+		expect(plan.text).toBe("abcdef\n> [!gallery]\n> \n");
+		expect(plan.cursorLine).toBe(2);
+	});
+
+	it("fills an empty line and separates the next line", () => {
+		const plan = planScaffoldInsert("", "", "Line below.", "gallery");
+		expect(plan.text).toBe("> [!gallery]\n> \n");
+		expect(plan.cursorLine).toBe(1);
+		expect(planScaffoldInsert("", "", "", "gallery").text).toBe("> [!gallery]\n> ");
+	});
+
+	it("adds nothing after the scaffold at EOF", () => {
+		expect(planScaffoldInsert("![[a.png]]", "", null, "gallery").text).toBe(
+			"![[a.png]]\n> [!gallery]\n> "
+		);
+	});
+
+	it("keeps the scaffold out of a quote above it", () => {
+		expect(planScaffoldInsert("", "", null, "gallery", { previousLine: "> quote" })).toEqual({
+			text: "\n> [!gallery]\n> ",
+			cursorLine: 2,
+			cursorCh: 2,
+		});
+		expect(planScaffoldInsert("> ab", "", null, "gallery").text).toBe("> ab\n\n> [!gallery]\n> ");
+	});
+
+	it("uses the given type and line ending", () => {
+		expect(planScaffoldInsert("abc", "def", null, "photo-gallery", { eol: "\r\n" }).text).toBe(
+			"abc\r\n> [!photo-gallery]\r\n> \r\n\r\ndef"
+		);
+	});
+});
+
+describe("fixture 02-commands", () => {
+	const doc = readFileSync(new URL("./fixtures/vault/02-commands.md", import.meta.url), "utf8");
+	const unclosed = readFileSync(
+		new URL("./fixtures/vault/02b-commands-unclosed-fence.md", import.meta.url),
+		"utf8"
+	);
+	// Fixture positions use 1-based editor line numbers and 0-based columns.
+	const range = (text: string, a: [number, number], b: [number, number]): [number, number] => [
+		at(text, a[0] - 1, a[1]),
+		at(text, b[0] - 1, b[1]),
+	];
+	const kind = (a: [number, number], b: [number, number], text = doc) =>
+		classifySelection(text, ...range(text, a, b));
+	const applied = (a: [number, number], b: [number, number]) => convert(doc, ...range(doc, a, b));
+	const docWith = (a: [number, number], b: [number, number], replacement: string) => {
+		const [from, to] = range(doc, a, b);
+		return doc.slice(0, from) + replacement + doc.slice(to);
+	};
+
+	it("S1 and S2 convert whole image lines and keep the heading outside", () => {
+		const callout = "> [!gallery]\n> ![[wide.svg]]\n> ![[tall.svg]]\n\n";
+		expect(applied([10, 0], [13, 0])).toBe(docWith([10, 0], [13, 0], callout));
+		expect(applied([19, 0], [21, 13])).toBe(docWith([19, 0], [22, 0], callout));
+	});
+
+	it("S3 and S4 give the same document", () => {
+		const s3 = applied([28, 0], [28, 13]);
+		expect(s3).toBe(docWith([28, 0], [29, 0], "> [!gallery]\n> ![[wide.svg]]\n\n"));
+		const s4 = applied([35, 0], [36, 0]);
+		expect(s4).toBe(docWith([35, 0], [36, 0], "> [!gallery]\n> ![[wide.svg]]\n\n"));
+	});
+
+	it("S5 converts a reversed selection", () => {
+		expect(kind([43, 13], [42, 0])).toEqual({
+			kind: "images",
+			embeds: ["![[wide.svg]]", "![[tall.svg]]"],
+		});
+	});
+
+	it("S6 keeps captions and parentheses verbatim", () => {
+		expect(kind([49, 0], [51, 42])).toEqual({
+			kind: "images",
+			embeds: [
+				"![[square.svg|A caption]]",
+				"![](assets/square_(1).svg)",
+				"![](https://example.invalid/photo_(1).png)",
+			],
+		});
+	});
+
+	it("M1 to M5 offer only Copy as gallery", () => {
+		const wideTall = { kind: "mixed", embeds: ["![[wide.svg]]", "![[tall.svg]]"] };
+		const wide = { kind: "mixed", embeds: ["![[wide.svg]]"] };
+		expect(kind([57, 0], [59, 13])).toEqual(wideTall);
+		expect(kind([65, 7], [65, 20])).toEqual(wide);
+		expect(kind([71, 0], [71, 27])).toEqual(wideTall);
+		expect(kind([77, 0], [79, 13])).toEqual(wideTall);
+		expect(kind([85, 0], [86, 13])).toEqual(wide);
+	});
+
+	it("N1 to N9 and 02b offer neither command", () => {
+		const cases: [[number, number], [number, number]][] = [
+			[[92, 0], [93, 15]],
+			[[99, 0], [99, 8]],
+			[[105, 1], [105, 36]],
+			[[112, 0], [112, 13]],
+			[[121, 0], [121, 13]],
+			[[129, 0], [129, 13]],
+			[[136, 1], [136, 14]],
+			[[142, 0], [142, 14]],
+			[[148, 0], [148, 17]],
+		];
+		for (const [a, b] of cases) expect(kind(a, b).kind, `${a.join(":")}`).toBe("none");
+		expect(kind([7, 0], [7, 13], unclosed).kind).toBe("none");
+	});
+
+	it("E1 converts the last line without a final newline", () => {
+		expect(applied([183, 0], [183, 15])).toBe(
+			docWith([183, 0], [183, 15], "> [!gallery]\n> ![[square.svg]]")
 		);
 	});
 });

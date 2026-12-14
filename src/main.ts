@@ -1,5 +1,14 @@
-import { Editor, Plugin } from "obsidian";
-import { buildGalleryCallout, extractImageEmbeds, GALLERY_SCAFFOLD } from "./insert";
+import { Editor, EditorPosition, Notice, Plugin } from "obsidian";
+import {
+	buildGalleryCallout,
+	buildSelectionReplacement,
+	classifySelection,
+	detectLineEnding,
+	offsetToPosition,
+	planScaffoldInsert,
+	positionToOffset,
+	TextEdit,
+} from "./insert";
 import {
 	applySettingsToBody,
 	clearBodyState,
@@ -7,7 +16,7 @@ import {
 	GallerySettings,
 	GallerySettingTab,
 } from "./settings";
-import { deriveCaption } from "./options";
+import { DEFAULT_CALLOUT_TYPE, deriveCaption, normalizeCalloutType } from "./options";
 import { Lightbox } from "./lightbox";
 import {
 	applyGalleryPadState,
@@ -63,15 +72,17 @@ export default class GalleryCalloutPlugin extends Plugin {
 		);
 		this.registerMarkdownPostProcessor((el, ctx) => galleryPostProcessor(el, ctx, this.settings));
 
+		// Every command re-reads the editor when it runs, so the availability check and the
+		// edit always see the same document. None of them acts on several selections.
 		this.addCommand({
 			id: "insert-gallery",
 			name: "Insert gallery",
-			editorCallback: (editor: Editor) => {
-				const cursor = editor.getCursor();
-				// Callouts must start at a line start; break the line first when mid-line.
-				const prefix = cursor.ch > 0 ? "\n" : "";
-				editor.replaceRange(prefix + GALLERY_SCAFFOLD, cursor);
-				editor.setCursor({ line: cursor.line + (prefix ? 2 : 1), ch: 2 });
+			editorCheckCallback: (checking: boolean, editor: Editor) => {
+				const type = this.settings.calloutType;
+				const cursor = singleCaret(editor);
+				if (type === null || !cursor) return false;
+				if (!checking) insertScaffold(editor, cursor, type);
+				return true;
 			},
 		});
 
@@ -79,17 +90,41 @@ export default class GalleryCalloutPlugin extends Plugin {
 			id: "selection-to-gallery",
 			name: "Turn selected images into gallery",
 			editorCheckCallback: (checking: boolean, editor: Editor) => {
-				const embeds = extractImageEmbeds(editor.getSelection());
-				if (embeds.length === 0) return false;
-				if (!checking) editor.replaceSelection(buildGalleryCallout(embeds));
+				const type = this.settings.calloutType;
+				const selection = type === null ? null : readSelection(editor);
+				if (type === null || !selection) return false;
+				const edit = buildSelectionReplacement(selection.doc, selection.from, selection.to, type);
+				if (!edit) return false;
+				if (!checking) applyEdit(editor, selection.doc, edit);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "copy-as-gallery",
+			name: "Copy as gallery",
+			editorCheckCallback: (checking: boolean, editor: Editor) => {
+				const type = this.settings.calloutType;
+				const selection = type === null ? null : readSelection(editor);
+				if (type === null || !selection) return false;
+				const found = classifySelection(selection.doc, selection.from, selection.to);
+				if (found.kind !== "mixed") return false;
+				// Clipboard only: this path never writes to the editor.
+				if (!checking) void copyToClipboard(buildGalleryCallout(found.embeds, type));
 				return true;
 			},
 		});
 	}
 
 	async loadSettings(): Promise<void> {
-		const data = (await this.loadData()) as Partial<GallerySettings> | null;
+		const loaded: unknown = await this.loadData();
+		const data =
+			loaded !== null && typeof loaded === "object" ? (loaded as Record<string, unknown>) : {};
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+		// Only a missing key gets the default. An invalid saved value becomes null, which
+		// keeps generation off until the user corrects it.
+		this.settings.calloutType =
+			"calloutType" in data ? normalizeCalloutType(data.calloutType) : DEFAULT_CALLOUT_TYPE;
 	}
 
 	async saveSettings(): Promise<void> {
@@ -113,6 +148,66 @@ export default class GalleryCalloutPlugin extends Plugin {
 			caption: deriveCaption(img.getAttribute("alt"), sourcePathOf(img)),
 		}));
 		this.lightbox.open(images, Math.max(0, imgs.indexOf(target)));
+	}
+}
+
+/** The cursor when the editor has exactly one empty selection, else null. */
+function singleCaret(editor: Editor): EditorPosition | null {
+	const selections = editor.listSelections();
+	const only = selections[0];
+	if (selections.length !== 1 || !only) return null;
+	const { anchor, head } = only;
+	return anchor.line === head.line && anchor.ch === head.ch ? head : null;
+}
+
+function insertScaffold(editor: Editor, cursor: EditorPosition, type: string): void {
+	const line = editor.getLine(cursor.line);
+	const following = cursor.line < editor.lastLine() ? editor.getLine(cursor.line + 1) : null;
+	const previous = cursor.line > 0 ? editor.getLine(cursor.line - 1) : null;
+	const plan = planScaffoldInsert(line.slice(0, cursor.ch), line.slice(cursor.ch), following, type, {
+		previousLine: previous,
+		eol: detectLineEnding(editor.getValue()),
+	});
+	const from = { line: cursor.line, ch: 0 };
+	const to = { line: cursor.line, ch: line.length };
+	editor.transaction({
+		changes: [{ from, to, text: plan.text }],
+		selection: { from: { line: cursor.line + plan.cursorLine, ch: plan.cursorCh } },
+	});
+}
+
+/** The document and the one non-empty selection as ordered offsets into it, or null for
+ *  no selection, several selections, or positions that do not map onto the text. */
+function readSelection(editor: Editor): { doc: string; from: number; to: number } | null {
+	const selections = editor.listSelections();
+	const only = selections[0];
+	if (selections.length !== 1 || !only || !editor.getSelection().includes("![")) return null;
+	const doc = editor.getValue();
+	const anchor = positionToOffset(doc, only.anchor.line, only.anchor.ch);
+	const head = positionToOffset(doc, only.head.line, only.head.ch);
+	if (anchor === null || head === null) return null;
+	const from = Math.min(anchor, head);
+	const to = Math.max(anchor, head);
+	// The offsets come from our own line split; refuse to act if they disagree with the
+	// editor's view of the same range (line endings the split does not know).
+	const range = editor.getRange(offsetToPosition(doc, from), offsetToPosition(doc, to));
+	if (range.replace(/\r/g, "") !== doc.slice(from, to).replace(/\r/g, "")) return null;
+	return { doc, from, to };
+}
+
+function applyEdit(editor: Editor, doc: string, edit: TextEdit): void {
+	const from = offsetToPosition(doc, edit.from);
+	const to = offsetToPosition(doc, edit.to);
+	editor.transaction({ changes: [{ from, to, text: edit.text }] });
+}
+
+async function copyToClipboard(text: string): Promise<void> {
+	try {
+		// activeWindow is the focused window, which may be a pop-out.
+		await activeWindow.navigator.clipboard.writeText(text);
+		new Notice("Gallery copied to the clipboard.");
+	} catch {
+		new Notice("Could not copy the gallery to the clipboard.");
 	}
 }
 
