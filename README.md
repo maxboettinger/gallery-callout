@@ -120,7 +120,7 @@ Page with the arrows, the dots, a swipe or the trackpad. Arrows and dots jump wi
 | Carousel arrows and dots | Tab to focus, Enter or Space to activate |
 | Fold control | Tab to focus, Enter or Space to toggle |
 
-The viewer is a labeled dialog. Images, the current carousel dot and the fold state also carry accessibility labels or states.
+The viewer is a labeled dialog. Images, the current carousel dot and the fold state also carry accessibility labels or states. When the slide changes, screen readers announce its position, for example "Image 2 of 5".
 
 ## Settings
 
@@ -158,7 +158,7 @@ Galleries are ordinary callouts with ordinary embeds. If you disable or uninstal
 - **Linked images on older Obsidian versions.** Obsidian 1.6.2 renders a Markdown linked image, `[![alt](image.png)](https://example.com)`, as an empty link followed by a separate image. A gallery that contains one stays a normal callout there. It works on 1.15.1.
 - **Generated title.** A title you write yourself that matches the generated one, such as `> [!gallery] Gallery`, is hidden too. Add `title` to show it.
 - **Other plugins.** Plugins that change how image embeds render can keep a callout from becoming a gallery.
-- **Test coverage.** The development version was tested on desktop Linux with Obsidian 1.6.2 and 1.15.1. The declared minimum, 1.6.0, has not been tested. The plugin is not limited to desktop, but mobile was tested only with touch emulation, not on a phone or tablet. Screen reader speech has not been tested.
+- **Test coverage.** Obsidian 1.6.2 is the declared minimum and the earliest tested version. Desktop tests covered 1.6.2 and 1.15.1 on Linux, including Orca's speech output logs. Mobile tests used touch emulation only.
 
 ## Privacy
 
