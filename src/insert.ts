@@ -190,7 +190,11 @@ const isSpace = (c: string | undefined): boolean =>
 
 /** A `(destination "title")` starting at `open`. Whitespace and the title may span lines
  *  of the chunk, which holds no blank line. */
-function parseDestination(s: string, open: number): { end: number; destination: string } | null {
+function parseDestination(
+	s: string,
+	open: number,
+	failedTitles: Map<string, number>
+): { end: number; destination: string } | null {
 	let j = open + 1;
 	while (isSpace(s[j])) j++;
 	let destination: string;
@@ -217,12 +221,18 @@ function parseDestination(s: string, open: number): { end: number; destination: 
 	const quote = s[j];
 	if (spaced && (quote === '"' || quote === "'" || quote === "(")) {
 		const closer = quote === "(" ? ")" : quote;
+		// Later openers before the same unescaped closer or EOF share the failure.
+		if (j < (failedTitles.get(closer) ?? 0)) return null;
 		for (j++; j < s.length && s[j] !== closer; j++) {
 			if (s[j] === "\\") j++;
 		}
-		if (s[j] !== closer) return null;
+		const close = j;
 		j++;
 		while (isSpace(s[j])) j++;
+		if (s[j] !== ")") {
+			failedTitles.set(closer, close);
+			return null;
+		}
 	}
 	return s[j] === ")" ? { end: j + 1, destination } : null;
 }
@@ -242,13 +252,17 @@ function codeSpanEnd(s: string, from: number, length: number): number {
 	return -1;
 }
 
-/** Delimiters of Obsidian comments and math. Their regions cross blank lines, and an
- *  unclosed one runs to EOF. */
-const REGION_DELIMITERS = ["%%", "$$"];
+/** Only line-leading math can span lines. In prose, an unmatched dollar pair is literal. */
+function opensMath(s: string, i: number): boolean {
+	const close = s.indexOf("$$", i + 2);
+	if (close !== -1 && !s.slice(i + 2, close).includes("\n")) return true;
+	return isBlank(containerPrefix(s.slice(lineStart(s, i), i)).rest);
+}
 
 /** Scans one paragraph-like chunk. Returns the `%%` or `$$` region still open at its
  *  end, which carries into the next chunk, or null. */
 function scanChunk(s: string, base: number, region: string | null, out: EmbedSpan[]): string | null {
+	const failedTitles = new Map<string, number>();
 	let i = 0;
 	while (i < s.length) {
 		if (region) {
@@ -266,7 +280,7 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 			while (s[k] === "`") k++;
 			const end = codeSpanEnd(s, k, k - i);
 			i = end === -1 ? k : end;
-		} else if (REGION_DELIMITERS.some((d) => s.startsWith(d, i))) {
+		} else if (s.startsWith("%%", i) || (s.startsWith("$$", i) && opensMath(s, i))) {
 			region = s.slice(i, i + 2);
 			i += 2;
 		} else if (s.startsWith("<!--", i)) {
@@ -286,7 +300,7 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 				i++;
 				continue;
 			}
-			const dest = s[label] === "(" ? parseDestination(s, label) : null;
+			const dest = s[label] === "(" ? parseDestination(s, label, failedTitles) : null;
 			if (dest) {
 				out.push({
 					start: base + i,
@@ -306,7 +320,7 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 				continue;
 			}
 			i = label;
-			const dest = s[i] === "(" ? parseDestination(s, i) : null;
+			const dest = s[i] === "(" ? parseDestination(s, i, failedTitles) : null;
 			if (dest) i = dest.end;
 		} else {
 			i++;

@@ -319,12 +319,52 @@ describe("classifySelection", () => {
 		expect(classifySelection(closed, ...lineRange(closed, 3)).kind).toBe("images");
 	});
 
+	it.each([
+		{ missing: "title closer", suffix: "" },
+		{ missing: "link closer", suffix: ")" + " ".repeat(1280) + "\n" },
+	])("bounds character reads for repeated titles missing a $missing", ({ suffix }) => {
+		const doc = "[x](url (\n".repeat(128) + suffix + "![[a.png]]";
+		let reads = 0;
+		// Keep the counter on full-document slices so it also sees the paragraph scan.
+		const counted = new Proxy(new String(doc), {
+			get(target, key, receiver: unknown): unknown {
+				if (key === Symbol.toPrimitive) return () => doc;
+				if (key === "slice") return (start: number, end?: number) =>
+					start === 0 && end === doc.length ? receiver : doc.slice(start, end);
+				if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+				return Reflect.get(target, key);
+			},
+		}) as string;
+		expect(classifySelection(counted, doc.indexOf("!"), doc.length).kind).toBe("images");
+		expect(reads).toBeGreaterThan(doc.length);
+		expect(reads).toBeLessThan(32 * doc.length);
+	});
+
+	it("skips escaped title delimiters and resumes after each closed title", () => {
+		const doc = "[bad](url (oops) text\n[x](url (a\\)\n![[a.png]]\n))\n![[b.png]]\n[y](url (c\n![[c.png]]\n))";
+		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+	});
+
 	it("skips math blocks", () => {
 		const doc = "$$\n![[a.png]]\n$$";
 		expect(classifySelection(doc, ...lineRange(doc, 1)).kind).toBe("none");
 		expect(classifySelection("$$ x\n\n![[a.png]]", 6, 16).kind).toBe("none");
 		const closed = "$$\nx\n$$\n\n![[a.png]]";
 		expect(classifySelection(closed, ...lineRange(closed, 4)).kind).toBe("images");
+	});
+
+	it("keeps prose and image lines after literal dollars", () => {
+		const doc = "Price tier: $$\n![[a.png]]\n\nPhoto ![[b.png]]";
+		expect(classifySelection(doc, ...lineRange(doc, 1)).kind).toBe("images");
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]", "![[b.png]]"]);
+		expect(extractImageEmbeds("Price tier: $$ per person ![[c.png]]")).toEqual(["![[c.png]]"]);
+	});
+
+	it("keeps math separate from a preceding price tier", () => {
+		const doc = "Price tier: $$\n\n$$\n![[a.png]]\n$$\n![[b.png]]";
+		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("Text $$ ![[a.png]] $$ ![[b.png]]")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("> $$\n> ![[a.png]]\n> $$")).toEqual([]);
 	});
 
 	it("offers only copy for an image line inside a list item", () => {
