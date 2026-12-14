@@ -16,9 +16,11 @@ const bundle = buildSync({
 	entryPoints: ["src/enhance.ts"], write: false, bundle: true, format: "esm",
 	alias: { obsidian: "data:text/javascript," + obsidian },
 });
-const { GalleryRegistry, ownedImages } = await vi.importActual<typeof import("../src/enhance")>(
-	"data:text/javascript," + encodeURIComponent(bundle.outputFiles[0].text)
-);
+// vi.importActual cannot load data: URLs in vitest 4 ("Unexpected token '?'"), so use a native import.
+// The URL holds only the bundle built above, so the unsafe-import rule does not apply.
+const moduleUrl = "data:text/javascript," + encodeURIComponent(bundle.outputFiles[0].text);
+// eslint-disable-next-line no-unsanitized/method -- in-memory bundle built from src/enhance.ts
+const { GalleryRegistry, ownedImages } = (await import(moduleUrl)) as typeof import("../src/enhance");
 
 beforeEach(() => {
 	vi.stubGlobal("document", {});

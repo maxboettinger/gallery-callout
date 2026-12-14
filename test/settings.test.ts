@@ -26,9 +26,11 @@ const bundle = buildSync({
 	write: false, bundle: true, format: "esm",
 	alias: { obsidian: "data:text/javascript," + obsidian },
 });
-const { default: GalleryCalloutPlugin, DEFAULT_SETTINGS, GallerySettingTab } = await vi.importActual<
-	typeof import("../src/main") & typeof import("../src/settings")
->("data:text/javascript," + encodeURIComponent(bundle.outputFiles[0].text));
+// vi.importActual cannot load data: URLs in vitest 4 ("Unexpected token '?'"), so use a native import.
+// The URL holds only the bundle built above, so the unsafe-import rule does not apply.
+const moduleUrl = "data:text/javascript," + encodeURIComponent(bundle.outputFiles[0].text);
+// eslint-disable-next-line no-unsanitized/method -- in-memory bundle built from src/main.ts
+const { default: GalleryCalloutPlugin, DEFAULT_SETTINGS, GallerySettingTab } = (await import(moduleUrl)) as typeof import("../src/main") & typeof import("../src/settings");
 
 afterEach(() => {
 	vi.restoreAllMocks();
