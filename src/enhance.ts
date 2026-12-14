@@ -7,6 +7,7 @@ import {
 	carouselOffset,
 	deriveCaption,
 	GalleryNode,
+	imagePosition,
 	isOwnedGalleryContent,
 	lightboxAlt,
 	parseGalleryMeta,
@@ -252,6 +253,9 @@ export class GalleryRegistry {
 	}
 
 	refreshDocument(doc: Document, settings: GallerySettings): void {
+		if (!("onscrollend" in doc.body) && !scrollFallbacks.has(doc)) {
+			scrollFallbacks.set(doc, watchCarouselGestures(doc));
+		}
 		restoreOrphanedOpeners(doc);
 		for (const callout of Array.from(doc.querySelectorAll<HTMLElement>(".callout"))) {
 			if (!this.children.has(callout)) this.sync(callout, settings);
@@ -259,6 +263,8 @@ export class GalleryRegistry {
 	}
 
 	releaseDocument(doc: Document): void {
+		scrollFallbacks.get(doc)?.dispose();
+		scrollFallbacks.delete(doc);
 		for (const child of this.children.values()) {
 			if (child.containerEl.ownerDocument === doc) this.detach(child);
 		}
@@ -319,6 +325,7 @@ function restoreAttribute(el: HTMLElement, name: string): void {
 }
 
 function removeControls(callout: HTMLElement): void {
+	scrollFallbacks.get(callout.ownerDocument)?.cancel(callout);
 	for (const el of [...controls(callout, "gc-nav"), ...controls(callout, "gc-dots")]) el.remove();
 }
 
@@ -525,12 +532,23 @@ function carouselPosition(content: HTMLElement, count: number) {
 	return { index, width, gap, rtl: style.direction === "rtl" };
 }
 
-function markCurrentDot(dots: HTMLElement[], index: number): void {
-	dots.forEach((dot, i) => {
-		dot.toggleClass("gc-active", i === index);
-		if (i !== index) dot.removeAttribute("aria-current");
-		else if (dot.getAttribute("aria-current") !== "true") dot.setAttribute("aria-current", "true");
-	});
+function markCurrentDot(dots: HTMLElement[], index: number, settled: boolean): void {
+	const current = dots[index];
+	if (current.getAttribute("aria-current") !== "true") {
+		const previous = dots.find((dot) => dot.hasAttribute("aria-current"));
+		previous?.removeClass("gc-active");
+		previous?.removeAttribute("aria-current");
+		current.addClass("gc-active");
+		current.setAttribute("aria-current", "true");
+	}
+
+	// Dots track the gesture. Remember the settled slide on the visible clone so
+	// a snap back or a scrollend after a control click stays silent.
+	if (!settled || !current.parentElement) return;
+	const region = controls(current.parentElement, "gc-position")[0];
+	if (!region || region.dataset.gcIndex === String(index)) return;
+	if (region.dataset.gcIndex !== undefined) region.setText(imagePosition(index, dots.length));
+	region.dataset.gcIndex = String(index);
 }
 
 /** Delegated handler for carousel prev/next buttons and paging dots. Registered on each
@@ -562,22 +580,88 @@ export function handleCarouselControlClick(evt: MouseEvent, target: Element): bo
 	// index is already known here anyway.
 	const left = carouselOffset(clamped, position.width, position.gap, position.rtl);
 	content.scrollTo({ left, behavior: "instant" });
-	markCurrentDot(dots, clamped);
+	markCurrentDot(dots, clamped, true);
 	return true;
 }
 
-/** Delegated scroll handler that keeps a carousel's paging dots in sync. Same
- *  clone-survival reasoning as handleCarouselControlClick; scroll events don't bubble,
- *  so the document-level listener must be registered with capture: true. Only the
- *  direct content of an owned callout counts. */
-export function updateCarouselDots(evt: Event): void {
-	const content = eventElement(evt);
-	if (!content?.instanceOf(HTMLElement) || !content.hasClass("callout-content")) return;
+// A native pan can cancel the pointer before the finger lifts. Track touches
+// separately and wait for both release and the end of momentum or snap scrolling.
+const SCROLL_QUIET_MS = 150;
+const scrollFallbacks = new WeakMap<Document, ReturnType<typeof watchCarouselGestures>>();
+
+function watchCarouselGestures(doc: Document) {
+	const listeners = new AbortController();
+	const options = { capture: true, passive: true, signal: listeners.signal };
+	const pointers = new Set<number>();
+	let touches = 0;
+	// Only callouts with unfinished scrolls are held here, including visible clones.
+	const pending = new Map<HTMLElement, number | undefined>();
+
+	function cancel(callout: HTMLElement): void {
+		doc.win.clearTimeout(pending.get(callout));
+		pending.delete(callout);
+	}
+
+	function schedule(callout: HTMLElement): void {
+		doc.win.clearTimeout(pending.get(callout));
+		if (pointers.size || touches) {
+			pending.set(callout, undefined);
+			return;
+		}
+		pending.set(callout, doc.win.setTimeout(() => {
+			pending.delete(callout);
+			const content = directChild(callout, "callout-content");
+			if (content?.isConnected) syncCarouselDots(content, true);
+		}, SCROLL_QUIET_MS));
+	}
+
+	function reschedule(): void {
+		for (const callout of pending.keys()) schedule(callout);
+	}
+
+	for (const type of ["pointerdown", "pointerup", "pointercancel"] as const) {
+		doc.addEventListener(type, (evt) => {
+			if (type === "pointerdown") pointers.add(evt.pointerId);
+			else pointers.delete(evt.pointerId);
+			reschedule();
+		}, options);
+	}
+	for (const type of ["touchstart", "touchend", "touchcancel"] as const) {
+		doc.addEventListener(type, (evt) => {
+			touches = evt.touches.length;
+			reschedule();
+		}, options);
+	}
+	doc.win.addEventListener("blur", () => {
+		pointers.clear();
+		touches = 0;
+		reschedule();
+	}, { signal: listeners.signal });
+
+	return {
+		schedule,
+		cancel,
+		dispose() {
+			listeners.abort();
+			for (const callout of pending.keys()) cancel(callout);
+		},
+	};
+}
+
+function syncCarouselDots(content: HTMLElement, settled: boolean): void {
 	const callout = content.parentElement;
 	if (!callout?.hasClass(GALLERY_MARKER)) return;
 	const dots = ownedDots(callout);
 	if (dots.length === 0) return;
-	markCurrentDot(dots, carouselPosition(content, dots.length).index);
+	markCurrentDot(dots, carouselPosition(content, dots.length).index, settled);
+	if (!settled) scrollFallbacks.get(content.ownerDocument)?.schedule(callout);
+}
+
+/** Scroll events don't bubble. Capture on the document so visible clones work too. */
+export function updateCarouselDots(evt: Event): void {
+	const content = eventElement(evt);
+	if (!content?.instanceOf(HTMLElement) || !content.hasClass("callout-content")) return;
+	syncCarouselDots(content, evt.type === "scrollend");
 }
 
 /** Shared by render children, visible clones, settings changes and late image events. */
@@ -649,6 +733,10 @@ function buildCarouselControls(callout: HTMLElement, count: number): void {
 	}
 
 	const dots = callout.createDiv({ cls: "gc-dots", attr: { "data-gc-owner": OWNER } });
+	dots.createSpan({
+		cls: "gc-position",
+		attr: { "data-gc-owner": OWNER, "aria-live": "polite", "aria-atomic": "true" },
+	});
 	const content = directChild(callout, "callout-content");
 	const active = content ? carouselPosition(content, count).index : 0;
 	for (let i = 0; i < count; i++) {
@@ -657,5 +745,5 @@ function buildCarouselControls(callout: HTMLElement, count: number): void {
 			attr: { "aria-label": `Go to image ${i + 1}` },
 		});
 	}
-	markCurrentDot(ownedDots(callout), active);
+	markCurrentDot(ownedDots(callout), active, true);
 }
