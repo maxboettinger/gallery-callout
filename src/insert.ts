@@ -63,6 +63,8 @@ function splitLines(doc: string): Line[] {
 const isBlank = (text: string): boolean => text.trim() === "";
 
 const LIST_MARKER = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: +|$)/;
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const DIVIDER = /^ {0,3}(?:(?:=+|-+)[ \t]*|(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 
 /** Quote depth and the rest of the line after list and quote markers. */
 function containerPrefix(text: string): { depth: number; rest: string } {
@@ -112,7 +114,7 @@ const isQuoteLine = (text: string): boolean => /^ {0,3}>/.test(text);
 interface Reading {
 	/** A line starting with `<` opens an HTML block (else it may be an autolink or text). */
 	html: boolean;
-	/** An indented line right after a prose line continues it (else it is code). */
+	/** Indentation and possible list markers can continue the previous paragraph. */
 	lazyIndent: boolean;
 }
 
@@ -127,10 +129,38 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 	const spans: EmbedSpan[] = [];
 	let region: string | null = null;
 	let start: number | null = null;
+	let paragraphDepth = 0;
+	const commentBlocks = new Map<number, { line: number; depth: number }>();
+
+	// Only the inline scanner can tell whether a line-leading <!-- is literal
+	// code. Once accepted, a block comment cannot take lazy continuation lines.
+	function blockEnd(offset: number, before: number): number | null {
+		const block = commentBlocks.get(offset);
+		if (!block) return null;
+		for (let n = block.line; n < before; n++) {
+			const line = lines[n];
+			if (!line) break;
+			if (n > block.line && stripQuotes(line.text, block.depth) === null) {
+				paragraphDepth = quoteDepth(line.text);
+				return line.start;
+			}
+			const close = line.text.indexOf("-->", n === block.line ? offset + 4 - line.start : 0);
+			if (close !== -1) {
+				// The next paragraph can begin on the closing line itself.
+				const next = isBlank(line.text.slice(close + 3)) ? lines[n + 1] : line;
+				paragraphDepth = quoteDepth(next?.text ?? "");
+				return line.start + close + 3;
+			}
+		}
+		paragraphDepth = block.depth;
+		return -1;
+	}
+
 	function flush(before: number): void {
 		if (start === null) return;
 		const end = lines[before - 1]?.end ?? start;
-		region = scanChunk(doc.slice(start, end), start, region, spans);
+		region = scanChunk(doc.slice(start, end), start, region, spans, (offset) => blockEnd(offset, before));
+		commentBlocks.clear();
 		start = null;
 	}
 
@@ -157,28 +187,49 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 			if (isBlank(text)) html = false;
 			continue;
 		}
-		if (isBlank(text)) {
-			flush(i);
-			continue;
-		}
 		const { depth, rest } = containerPrefix(text);
+		const blank = isBlank(rest);
+		const heading = HEADING.test(rest);
+		const divider = DIVIDER.test(rest);
 		const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rest);
 		const run = open?.[1];
 		const opensFence = run && !(run[0] === "`" && (open?.[2] ?? "").includes("`"));
 		const content = stripQuotes(text, quoteDepth(text)) ?? text;
 		const continues = reading.lazyIndent && start !== null;
 		const indented = /^(?: {4}|\t| {0,3}\t)/.test(content) && !continues;
-		// scanChunk handles <!-- even at line start, so code spans and escapes take precedence.
 		const opensHtml = reading.html && /^ {0,3}(?!<!--)<[A-Za-z/!?]/.test(content);
-		if (opensFence || indented || opensHtml) {
+		// A deeper quote starts a block. Fewer markers can still be lazy continuation
+		// lines of the same paragraph, including its code spans and link labels.
+		const list = LIST_MARKER.test(content) && !reading.lazyIndent;
+		const startsBlock = opensFence || indented || opensHtml;
+		if (blank || heading || divider || startsBlock || depth > paragraphDepth || list) {
 			flush(i);
-			if (region !== "-->") {
-				if (opensFence) fence = { char: run[0] ?? "`", length: run.length, depth };
-				else html = opensHtml;
-				continue;
-			}
 		}
-		start ??= lines[i]?.start ?? 0;
+		// After a block boundary a comment requires its enclosing quote markers.
+		// A deeper marker inside the comment does not change the owner.
+		if (start === null && region === "-->" && depth < paragraphDepth) region = null;
+		if (blank || divider) continue;
+		if (start === null && region === "-->") {
+			const close = text.indexOf("-->");
+			if (close === -1) continue;
+			region = null;
+			if (isBlank(text.slice(close + 3))) continue;
+			paragraphDepth = depth;
+			start = (lines[i]?.start ?? 0) + close + 3;
+			continue;
+		}
+		if (startsBlock) {
+			if (opensFence) fence = { char: run[0] ?? "`", length: run.length, depth };
+			else html = opensHtml;
+			continue;
+		}
+		const offset = lines[i]?.start ?? 0;
+		if (/^ {0,3}<!--/.test(rest)) {
+			commentBlocks.set(offset + text.indexOf("<!--"), { line: i, depth });
+		}
+		if (start === null) paragraphDepth = depth;
+		start ??= offset;
+		if (heading) flush(i + 1);
 	}
 	flush(lines.length);
 	return spans;
@@ -186,15 +237,33 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 
-/** End of a `[...]` label starting at `open`, or -1 when it does not close. */
-function labelEnd(s: string, open: number): number {
-	let depth = 0;
+/** Brackets in comments or code cannot close a label. Remember nested matches
+ *  and misses so a run of unmatched brackets scans the chunk only once. */
+function labelEnd(
+	s: string,
+	open: number,
+	ends: Map<number, number>,
+	code: Map<number, number>
+): number {
+	const known = ends.get(open);
+	if (known !== undefined) return known;
+	const stack: number[] = [];
 	for (let j = open; j < s.length; j++) {
 		const c = s[j];
 		if (c === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) j++;
-		else if (c === "[") depth++;
-		else if (c === "]" && --depth === 0) return j + 1;
+		else if (c === "`") j = (code.get(j) ?? j + 1) - 1;
+		else if (s.startsWith("<!--", j)) {
+			const close = s.indexOf("-->", j + 4);
+			if (close === -1) break;
+			j = close + 2;
+		} else if (c === "[") stack.push(j);
+		else if (c === "]") {
+			const start = stack.pop();
+			if (!stack.length) return j + 1;
+			if (start !== undefined) ends.set(start, j + 1);
+		}
 	}
+	for (const start of stack) ends.set(start, -1);
 	return -1;
 }
 
@@ -250,19 +319,23 @@ function parseDestination(
 	return s[j] === ")" ? { end: j + 1, destination } : null;
 }
 
-/** Index after the next run of exactly `length` backticks from `from`, or -1. */
-function codeSpanEnd(s: string, from: number, length: number): number {
-	for (let j = from; j < s.length; ) {
-		if (s[j] !== "`") {
-			j++;
-			continue;
-		}
-		let k = j;
-		while (s[k] === "`") k++;
-		if (k - j === length) return k;
-		j = k;
+/** Each run skips to the next equally long run, or just past itself.
+ *  Work backwards so unmatched lengths never rescan the rest of the chunk. */
+function codeSpanEnds(s: string): Map<number, number> {
+	const ends = new Map<number, number>();
+	if (!s.includes("`")) return ends;
+	const next = new Map<number, number>();
+	for (let i = s.length; i > 0;) {
+		if (s[--i] !== "`") continue;
+		const end = i + 1;
+		while (s[i - 1] === "`") i--;
+		const length = end - i;
+		ends.set(i, next.get(length) ?? end);
+		// A backslash can escape the first backtick of the opening run.
+		if (length > 1 && s[i - 1] === "\\") ends.set(i + 1, next.get(length - 1) ?? end);
+		next.set(length, end);
 	}
-	return -1;
+	return ends;
 }
 
 /** Only line-leading math can span lines. In prose, an unmatched dollar pair is literal. */
@@ -273,8 +346,16 @@ function opensMath(s: string, i: number): boolean {
 }
 
 /** Return the closing delimiter of any comment or math region still open at chunk end. */
-function scanChunk(s: string, base: number, region: string | null, out: EmbedSpan[]): string | null {
+function scanChunk(
+	s: string,
+	base: number,
+	region: string | null,
+	out: EmbedSpan[],
+	blockEnd: (offset: number) => number | null
+): string | null {
 	const failedTitles = new Map<string, number>();
+	const labels = new Map<number, number>();
+	const code = codeSpanEnds(s);
 	let i = 0;
 	while (i < s.length) {
 		if (region) {
@@ -288,14 +369,17 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 		if (c === "\\") {
 			i += ASCII_PUNCT.test(s[i + 1] ?? "") ? 2 : 1;
 		} else if (c === "`") {
-			let k = i;
-			while (s[k] === "`") k++;
-			const end = codeSpanEnd(s, k, k - i);
-			i = end === -1 ? k : end;
+			i = code.get(i) ?? i + 1;
 		} else if (s.startsWith("%%", i) || (s.startsWith("$$", i) && opensMath(s, i))) {
 			region = s.slice(i, i + 2);
 			i += 2;
 		} else if (s.startsWith("<!--", i)) {
+			const end = blockEnd(base + i);
+			if (end === -1) return "-->";
+			if (end !== null) {
+				i = end - base;
+				continue;
+			}
 			region = "-->";
 			i += 4;
 		} else if (s.startsWith("![", i)) {
@@ -307,7 +391,7 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 				i = end;
 				continue;
 			}
-			const label = labelEnd(s, i + 1);
+			const label = labelEnd(s, i + 1, labels, code);
 			if (label === -1) {
 				i++;
 				continue;
@@ -326,7 +410,7 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 			}
 		} else if (c === "[") {
 			// Link labels (and wiki links) enclose whatever is inside them.
-			const label = labelEnd(s, i);
+			const label = labelEnd(s, i, labels, code);
 			if (label === -1) {
 				i++;
 				continue;

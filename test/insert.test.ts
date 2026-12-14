@@ -319,6 +319,69 @@ describe("classifySelection", () => {
 		expect(buildSelectionReplacement(doc, ...range, "gallery")).toBeNull();
 	});
 
+	it.each([
+		"> <!--\n\n~~~html\n-->\n![[a.png]]\n~~~",
+		"> text <!--\n~~~html\n-->\n![[a.png]]\n~~~",
+		"> text\nlazy <!--\n\n```\n-->\n![[a.png]]\n```",
+		"> > <!--\n> ~~~html\n> -->\n> ![[a.png]]\n> ~~~",
+		"# [draft\n<!--\nnotes]\n![[a.png]]\n-->",
+		"## ![draft\nText <!--\nnotes](x.png)\n![[a.png]]\n-->",
+		"# `draft\n<!--\nnotes`\n![[a.png]]\n-->",
+		'# [x](url "draft\n<!--\nnotes")\n![[a.png]]\n-->',
+		"[draft\n---\nText <!--\nnotes]\n![[a.png]]\n-->",
+		"[draft\n<!--\nnotes]\n![[a.png]]\n-->",
+		"[draft <!-- notes]\n![[a.png]]\n-->",
+		"[draft <!-- ] -->\n![[a.png]]\nend](link)",
+		"[draft `<!-- ]`\n![[a.png]]\nend](link)",
+		"[draft\n> text <!--\n> notes]\n> ![[a.png]]\n> -->",
+		"> [draft\n> <!--\n> notes]\n> ![[a.png]]\n> -->",
+		"> text <!--\n![[a.png]]\n-->",
+		"> > text <!--\n> ![[a.png]]\n> -->",
+		"> `draft\n![[a.png]]\nnotes`",
+		"\\``draft\n![[a.png]]\nnotes`",
+		"> [draft\n![[a.png]]\nnotes](link)",
+		"> <!--\n>\n> ~~~\n> ![[a.png]]\n> -->",
+		"<!--\n> text\n![[a.png]]\n-->",
+		"> intro\n<!--\n\n![[a.png]]\n-->",
+		"> <!--\n> -->\nText <!--\n\n![[a.png]]\n-->",
+		"> <!--\n>\n> -->\nText <!--\n\n![[a.png]]\n-->",
+		"> <!-- --> Text <!--\n\n~~~html\n-->\n![[a.png]]\n~~~",
+		"> <!--\n> --> Text <!--\n\n~~~html\n-->\n![[a.png]]\n~~~",
+		"Text <!--\n\n--> `draft\n![[a.png]]\nend`",
+		"> intro\n<!--\n\n~~~\n![[a.png]]\n-->",
+	])("neither converts nor copies the hidden image in %j", (doc) => {
+		const from = doc.indexOf("![[a.png]]");
+		const to = from + "![[a.png]]".length;
+		expect(classifySelection(doc, from, to)).toEqual({ kind: "none", embeds: [] });
+		expect(buildSelectionReplacement(doc, from, to, "gallery")).toBeNull();
+
+		const mixed = doc + "\n![[b.png]]";
+		expect(classifySelection(mixed, 0, mixed.length)).toEqual({
+			kind: "mixed",
+			embeds: ["![[b.png]]"],
+		});
+		expect(extractImageEmbeds(mixed)).toEqual(["![[b.png]]"]);
+		expect(classifySelection(mixed, doc.length + 1, mixed.length).kind).toBe("images");
+	});
+
+	it.each(["> <!--", "> text\n> <!--", "> > <!--\n> > text", "> text <!--\n", "> text <!--\n>"])(
+		"releases the image outside the quote after %j",
+		(quote) => {
+			const doc = quote + "\n![[a.png]]";
+			expect(classifySelection(doc, quote.length + 1, doc.length).kind).toBe("images");
+		}
+	);
+
+	it("keeps literal openers inside a lazy multiline code span", () => {
+		const doc = "> `start\n<!--\nend`\n![[a.png]]";
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
+	});
+
+	it("keeps a numbered continuation inside a code span", () => {
+		const doc = "`draft\n2. notes\n![[a.png]]\nend`\n![[b.png]]";
+		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+	});
+
 	it("copies only visible images around comments that span paragraphs", () => {
 		const doc = [
 			"![[a.png]]", "<!--", "", "![](hidden.png)", "", "-->", "![[b.png]]",
@@ -362,6 +425,21 @@ describe("classifySelection", () => {
 		expect(extractImageEmbeds(text)).toEqual(["![[a.png]]"]);
 		expect(counts.searched).toBeGreaterThan(doc.length);
 		expect(counts.searched + counts.reads).toBeLessThan(16 * doc.length);
+	});
+
+	it("bounds label searches before an unclosed comment", () => {
+		const doc = "[draft ".repeat(128) + "<!-- notes]\n![[hidden.png]]";
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual([]);
+		expect(counts.reads + counts.searched).toBeLessThan(32 * doc.length);
+	});
+
+	it("bounds unmatched backtick searches in a label before a comment", () => {
+		const runs = Array.from({ length: 64 }, (_, n) => "`".repeat(n + 1)).join(" ");
+		const doc = "[draft " + runs + "\n<!-- notes]\n![[hidden.png]]\n-->";
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual([]);
+		expect(counts.reads + counts.searched).toBeLessThan(32 * doc.length);
 	});
 
 	it("skips frontmatter and HTML blocks", () => {
