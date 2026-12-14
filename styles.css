@@ -1,7 +1,7 @@
 /* gallery-callout */
 
 /* ===== Gallery callout: identity ===== */
-.callout[data-callout="gallery"] {
+.callout.gc-gallery {
 	--callout-color: 128, 128, 128;
 	--callout-icon: lucide-images;
 	position: relative;
@@ -10,18 +10,18 @@
 /* ===== Normalize content into layout items =====
    Consecutive embeds may share one <p> (split by <br>) or get one <p> each;
    display:contents flattens both shapes into direct grid/column/flex items. */
-.callout[data-callout="gallery"] .callout-content > p {
+.callout.gc-gallery > .callout-content > p {
 	display: contents;
 }
-.callout[data-callout="gallery"] .callout-content br {
+.callout.gc-gallery > .callout-content > p > br {
 	display: none;
 }
-.callout[data-callout="gallery"] .callout-content .internal-embed.image-embed {
+.callout.gc-gallery > .callout-content .internal-embed.image-embed {
 	display: block;
 	overflow: hidden;
 	border-radius: var(--radius-s);
 }
-.callout[data-callout="gallery"] .callout-content img {
+.callout.gc-gallery > .callout-content img {
 	display: block;
 	max-width: 100%;
 	margin: 0;
@@ -29,61 +29,54 @@
 }
 
 /* ===== Option tokens → variables ===== */
-.callout[data-callout="gallery"][data-callout-metadata~="2"] { --gc-columns: 2; }
-.callout[data-callout="gallery"][data-callout-metadata~="3"] { --gc-columns: 3; }
-.callout[data-callout="gallery"][data-callout-metadata~="4"] { --gc-columns: 4; }
-.callout[data-callout="gallery"][data-callout-metadata~="5"] { --gc-columns: 5; }
-.callout[data-callout="gallery"][data-callout-metadata~="6"] { --gc-columns: 6; }
-.callout[data-callout="gallery"][data-callout-metadata~="short"] { --gc-thumb-height: 120px; }
-.callout[data-callout="gallery"][data-callout-metadata~="medium"] { --gc-thumb-height: 180px; }
-.callout[data-callout="gallery"][data-callout-metadata~="tall"] { --gc-thumb-height: 260px; }
+.callout.gc-gallery[data-callout-metadata~="2"] { --gc-columns: 2; }
+.callout.gc-gallery[data-callout-metadata~="3"] { --gc-columns: 3; }
+.callout.gc-gallery[data-callout-metadata~="4"] { --gc-columns: 4; }
+.callout.gc-gallery[data-callout-metadata~="5"] { --gc-columns: 5; }
+.callout.gc-gallery[data-callout-metadata~="6"] { --gc-columns: 6; }
+.callout.gc-gallery[data-callout-metadata~="short"] { --gc-thumb-height: 120px; }
+.callout.gc-gallery[data-callout-metadata~="medium"] { --gc-thumb-height: 180px; }
+.callout.gc-gallery[data-callout-metadata~="tall"] { --gc-thumb-height: 260px; }
 
 /* ===== Grid ===== */
-.callout[data-callout="gallery"][data-callout-metadata~="grid"] .callout-content,
+.callout.gc-gallery[data-callout-metadata~="grid"] > .callout-content,
 body.gc-mode-grid
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"])
-	.callout-content {
+	.callout.gc-gallery:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content {
 	display: grid;
 	grid-template-columns: repeat(var(--gc-columns, var(--gc-columns-default, 3)), minmax(0, 1fr));
 	grid-auto-rows: var(--gc-thumb-height, var(--gc-thumb-height-default, 180px));
 	gap: var(--size-4-2);
 }
-.callout[data-callout="gallery"][data-callout-metadata~="grid"] .callout-content :is(.internal-embed.image-embed, .gc-item),
-.callout[data-callout="gallery"][data-callout-metadata~="grid"] .callout-content img,
+.callout.gc-gallery[data-callout-metadata~="grid"] > .callout-content :is(.internal-embed, a, .gc-item),
+.callout.gc-gallery[data-callout-metadata~="grid"] > .callout-content img,
 body.gc-mode-grid
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"])
-	.callout-content :is(.internal-embed.image-embed, .gc-item),
+	.callout.gc-gallery:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content :is(.internal-embed, a, .gc-item),
 body.gc-mode-grid
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"])
-	.callout-content img {
+	.callout.gc-gallery:not([data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content img {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
 }
 
 /* ===== Masonry ===== */
-.callout[data-callout="gallery"][data-callout-metadata~="masonry"] .callout-content,
+.callout.gc-gallery[data-callout-metadata~="masonry"] > .callout-content,
 body.gc-mode-masonry
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="carousel"])
-	.callout-content {
+	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="carousel"]) > .callout-content {
 	columns: var(--gc-columns, var(--gc-columns-default, 3));
 	column-gap: var(--size-4-2);
 }
-.callout[data-callout="gallery"][data-callout-metadata~="masonry"]
-	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item),
+.callout.gc-gallery[data-callout-metadata~="masonry"] > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item),
 body.gc-mode-masonry
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="carousel"])
-	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item) {
+	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="carousel"]) > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item) {
 	break-inside: avoid;
 	width: 100%;
 	margin-bottom: var(--size-4-2);
 }
 
 /* ===== Carousel ===== */
-.callout[data-callout="gallery"][data-callout-metadata~="carousel"] .callout-content,
+.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content,
 body.gc-mode-carousel
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	.callout-content {
+	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"]) > .callout-content {
 	display: flex;
 	gap: var(--size-4-2);
 	overflow-x: auto;
@@ -91,11 +84,9 @@ body.gc-mode-carousel
 	scrollbar-width: thin;
 	padding-bottom: var(--size-2-2);
 }
-.callout[data-callout="gallery"][data-callout-metadata~="carousel"]
-	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item),
+.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item),
 body.gc-mode-carousel
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	.callout-content :is(.internal-embed.image-embed, img:not(.internal-embed img), .gc-item) {
+	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"]) > .callout-content :is(.internal-embed:not(a *), img:not(.internal-embed img, a img), a, .gc-item) {
 	flex: 0 0 100%;
 	scroll-snap-align: center;
 	display: flex;
@@ -103,10 +94,9 @@ body.gc-mode-carousel
 	justify-content: center;
 	height: calc(var(--gc-thumb-height, var(--gc-thumb-height-default, 180px)) * 2);
 }
-.callout[data-callout="gallery"][data-callout-metadata~="carousel"] .callout-content img,
+.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content img,
 body.gc-mode-carousel
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	.callout-content img {
+	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"]) > .callout-content img {
 	max-width: 100%;
 	max-height: 100%;
 	width: auto;
@@ -119,21 +109,21 @@ body.gc-mode-carousel
    applySettingsToBody) — advertising a click that does nothing would mislead.
    Hover lift is gated behind (hover: hover) to avoid sticky states on touch;
    no transforms, since masonry/carousel item boxes clip via overflow:hidden. */
-body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img {
+body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img:not(a img) {
 	cursor: zoom-in;
 }
 @media (hover: hover) {
-	body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img {
+	body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img:not(a img) {
 		transition: filter 150ms ease;
 	}
-	body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img:hover {
+	body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img:not(a img):hover {
 		filter: brightness(1.08);
 	}
 }
 
 /* ===== Broken local embeds ===== */
 /* Task 2 spike found the real class is .mod-empty-attachment (with .file-embed, no .image-embed), not bare .mod-empty. */
-.callout[data-callout="gallery"] .callout-content .internal-embed.mod-empty-attachment {
+.callout.gc-gallery > .callout-content .internal-embed.mod-empty-attachment {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -148,7 +138,7 @@ body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img {
 
 /* ===== Narrow screens ===== */
 @media (max-width: 600px) {
-	.callout[data-callout="gallery"] .callout-content {
+	.callout.gc-gallery > .callout-content {
 		--gc-columns: 2;
 	}
 }
@@ -163,11 +153,9 @@ body.gc-lightbox-enabled .callout[data-callout="gallery"] .callout-content img {
    auto turns grid-auto-rows into content height. Set on .callout-content so it also
    beats the narrow-screen --gc-columns above. Carousel is excluded (it already fills the
    width and hides its controls below two images, and its height calc() needs a length). */
-.callout[data-callout="gallery"]:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"])
-	.callout-content:has(> p:only-child > :is(.internal-embed, img, .gc-item):only-child),
+.callout.gc-gallery:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="carousel"]) > .callout-content:has(> p:only-child > :is(.internal-embed, img, a, .gc-item):only-child),
 body:not(.gc-mode-carousel)
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="carousel"])
-	.callout-content:has(> p:only-child > :is(.internal-embed, img, .gc-item):only-child) {
+	.callout.gc-gallery:not([data-callout-metadata~="carousel"]) > .callout-content:has(> p:only-child > :is(.internal-embed, img, a, .gc-item):only-child) {
 	--gc-columns: 1;
 	--gc-thumb-height: auto;
 }
@@ -180,22 +168,22 @@ body:not(.gc-mode-carousel)
    auto-title heuristic) — snippets that swap the title for an icon would otherwise keep
    the bar. Items take the medium radius (the callout box's own, on the default theme) so
    the images inherit the rounding the box used to provide. */
-.callout[data-callout="gallery"][data-callout-metadata~="plain"] {
+.callout.gc-gallery[data-callout-metadata~="plain"] {
 	padding: 0;
 	background: transparent;
 	border: none;
 	box-shadow: none;
 }
-.callout[data-callout="gallery"][data-callout-metadata~="plain"] > .callout-title {
+.callout.gc-gallery[data-callout-metadata~="plain"] > .callout-title {
 	display: none;
 }
-.callout[data-callout="gallery"][data-callout-metadata~="plain"] > .callout-content {
+.callout.gc-gallery[data-callout-metadata~="plain"] > .callout-content {
 	padding: 0;
 	background: transparent;
 	border: none;
 	box-shadow: none;
 }
-.callout[data-callout="gallery"][data-callout-metadata~="plain"] .callout-content :is(.internal-embed.image-embed, img) {
+.callout.gc-gallery[data-callout-metadata~="plain"] > .callout-content :is(.internal-embed.image-embed, img) {
 	border-radius: var(--radius-m);
 }
 
@@ -270,7 +258,7 @@ body:not(.gc-mode-carousel)
 }
 
 /* ===== Carousel controls + title hiding ===== */
-.callout[data-callout="gallery"].gc-no-title > .callout-title {
+.callout.gc-gallery.gc-no-title > .callout-title {
 	display: none;
 }
 /* Edge-padding corrections under asymmetric themes. Values are measured per theme by
@@ -281,18 +269,18 @@ body:not(.gc-mode-carousel)
    band provides the headroom). Bottom: grid/masonry in both the token'd and
    body-default forms — carousel keeps its own scrollbar padding-bottom untouched.
    Both skip `plain` galleries: with no chrome there is no padding to balance. */
-body.gc-titleless-pad .callout[data-callout="gallery"].gc-no-title:not([data-callout-metadata~="plain"]) > .callout-content {
+body.gc-titleless-pad .callout.gc-gallery.gc-no-title:not([data-callout-metadata~="plain"]) > .callout-content {
 	padding-top: var(--gc-titleless-pad-top, 0px);
 }
 body.gc-pad-bottom
-	.callout[data-callout="gallery"]:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="plain"])
+	.callout.gc-gallery:is([data-callout-metadata~="grid"], [data-callout-metadata~="masonry"]):not([data-callout-metadata~="plain"])
 	> .callout-content,
 body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="carousel"]):not([data-callout-metadata~="plain"])
+	.callout.gc-gallery:not([data-callout-metadata~="carousel"]):not([data-callout-metadata~="plain"])
 	> .callout-content {
 	padding-bottom: var(--gc-pad-bottom, 0px);
 }
-.callout[data-callout="gallery"] .gc-nav {
+.callout.gc-gallery > .gc-nav {
 	position: absolute;
 	top: 50%;
 	transform: translateY(-50%);
@@ -310,22 +298,22 @@ body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
 	cursor: pointer;
 	opacity: 0.85;
 }
-.callout[data-callout="gallery"] .gc-nav:hover {
+.callout.gc-gallery > .gc-nav:hover {
 	opacity: 1;
 }
-.callout[data-callout="gallery"] .gc-prev {
+.callout.gc-gallery > .gc-nav.gc-prev {
 	left: var(--size-4-2);
 }
-.callout[data-callout="gallery"] .gc-next {
+.callout.gc-gallery > .gc-nav.gc-next {
 	right: var(--size-4-2);
 }
-.callout[data-callout="gallery"] .gc-dots {
+.callout.gc-gallery > .gc-dots {
 	display: flex;
 	justify-content: center;
 	gap: var(--size-2-2);
 	padding-top: var(--size-2-2);
 }
-.callout[data-callout="gallery"] .gc-dot {
+.callout.gc-gallery > .gc-dots > .gc-dot {
 	width: 8px;
 	height: 8px;
 	padding: 0;
@@ -334,26 +322,25 @@ body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
 	background-color: var(--background-modifier-border);
 	cursor: pointer;
 }
-.callout[data-callout="gallery"] .gc-dot.gc-active {
+.callout.gc-gallery > .gc-dots > .gc-dot.gc-active {
 	background-color: var(--text-accent);
 }
 
 /* ===== Thumbnail captions ===== */
-.callout[data-callout="gallery"] .gc-item {
+.callout.gc-gallery > .callout-content .gc-item {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-2-1);
 	min-width: 0;
 }
-.callout[data-callout="gallery"] .gc-item > .internal-embed.image-embed,
-.callout[data-callout="gallery"] .gc-item > img {
+.callout.gc-gallery > .callout-content .gc-item > :is(.internal-embed.image-embed, img, a) {
 	flex: 1 1 auto;
 	min-height: 0;
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
 }
-.callout[data-callout="gallery"] .gc-caption {
+.callout.gc-gallery > .callout-content .gc-caption {
 	display: none;
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
@@ -363,22 +350,19 @@ body.gc-pad-bottom:is(.gc-mode-grid, .gc-mode-masonry)
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-body.gc-thumb-captions .callout[data-callout="gallery"] .gc-caption {
+body.gc-thumb-captions .callout.gc-gallery > .callout-content .gc-caption {
 	display: block;
 }
 
-/* Carousel items (Task 5) set flex: 0 0 100% on the same embed/img elements, which zeroes out
-   flex-shrink and starves the caption of space (renders at 0 height). Restore shrink/grow so
-   captioned items still fit their caption inside the fixed carousel item height.
-   No !important needed: wrapping the embed/img pair in :is(), mirroring Task 5's own :is() usage,
-   makes each selector's specificity equal to :is()'s highest-specificity branch
-   (.internal-embed.image-embed, 2 classes) regardless of which alternative actually matches. That
-   ties Task 5's rule exactly — (0,6,0) on the metadata branch, (0,8,1) on the body-class branch —
-   and this block comes later in the stylesheet, so source order resolves the tie in its favor. */
-.callout[data-callout="gallery"][data-callout-metadata~="carousel"] .gc-item > :is(.internal-embed.image-embed, img),
+/* Carousel items set flex: 0 0 100% on every layout item, including the embed, image or
+   link inside a caption wrapper, which zeroes out flex-shrink and starves the caption of
+   space (renders at 0 height). Restore shrink/grow so captioned items still fit their
+   caption inside the fixed carousel item height. No !important needed: the extra
+   `.gc-item >` step out-specifies the carousel item rule, and this block comes later. */
+.callout.gc-gallery[data-callout-metadata~="carousel"] > .callout-content .gc-item > :not(.gc-caption),
 body.gc-mode-carousel
-	.callout[data-callout="gallery"]:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
-	.gc-item > :is(.internal-embed.image-embed, img) {
+	.callout.gc-gallery:not([data-callout-metadata~="grid"]):not([data-callout-metadata~="masonry"])
+	> .callout-content .gc-item > :not(.gc-caption) {
 	flex: 1 1 auto;
 }
 
