@@ -176,8 +176,129 @@ Line above.
 
 Line below.
 
+### S7 image lines after prices
+
+Select 184:0 to 185:13. Expect: one-click conversion, price line outside.
+
+Prices: $5 and $10
+![[wide.svg]]
+![[tall.svg]]
+
+### M6 inline math beside an image
+
+Select 191:0 to 191:33. Expect: Copy as gallery only, the image inside the math left out.
+
+$x ![[wide.svg]] y$ ![[tall.svg]]
+
+### M7 escaped dollar
+
+Select 197:0 to 197:20. Expect: Copy as gallery only.
+
+\$x ![[wide.svg]] y$
+
+### N10 images inside inline math
+
+Select 203:0 to 204:26. Expect: neither command.
+
+$x ![[wide.svg]] y$
+$x ![](assets/wide.svg) y$
+
+### N11 math across lines in Reading view
+
+Select 211:0 to 211:13. Expect: neither command.
+
+$5 for A
+![[wide.svg]]
+and 3$ back
+
+### S8 image lines before a list item
+
+Select 219:0 to 220:13. Expect: one-click conversion, price line and list item outside.
+
+Costs $5 and
+![[wide.svg]]
+![[tall.svg]]
+- item $x$
+
+### M8 dollars in other table cells
+
+Select 229:0 to 229:28. Expect: Copy as gallery only.
+
+| a | b | c |
+| --- | --- | --- |
+| $5 | ![[wide.svg]] | $x$ |
+
+### M9 dollars in autolinks
+
+Select 235:0 to 235:79. Expect: Copy as gallery only.
+
+See <https://example.invalid/$a> ![[wide.svg]] <https://example.invalid/$b> end
+
+### N12 math closing at a line start
+
+Select 242:0 to 242:13. Expect: neither command.
+
+$x
+![[wide.svg]]
+$
+
+### N13 table row without the header's leading pipe
+
+Select 252:0 to 252:13. Expect: neither command.
+
+| a | b |
+| --- | --- |
+$x | y
+![[wide.svg]]
+z$
+
+### M10 dollar in a callout title
+
+Select 259:0 to 261:11. Expect: Copy as gallery only.
+
+> [!note] Prices in $
+> ![[wide.svg]]
+> Total 10$
+
+### N14 angle brackets that are no autolink
+
+Select 267:0 to 267:40. Expect: neither command.
+
+See <localhost:5001/$x> ![[wide.svg]] y$
+
+### M11 closer after a tab past the list indent
+
+Select 273:0 to 275:5. Expect: Copy as gallery only. The last line holds two spaces, a tab, a space and the dollar.
+
+- $x
+  ![[wide.svg]]
+  	 $
+
+### N15 callout marker followed by a link
+
+Select 282:2 to 282:15. Expect: neither command.
+
+> [!note](https://example.invalid) Prices in $
+> ![[wide.svg]]
+> Total 10$
+
+### N16 callout marker after a listed callout title
+
+Select 291:4 to 291:17. Expect: neither command.
+
+- > [!note] a
+  > [!tip] Prices in $
+  > ![[wide.svg]]
+  > Total 10$
+
+### N17 dollar right after the bracket of an email autolink
+
+Select 298:0 to 298:41. Expect: neither command.
+
+See <$a@example.invalid> ![[wide.svg]] y$
+
 ### E1 end of file
 
-Keep these as the last lines, with no newline after the embed. Select 183:0 to 183:15 (one-click conversion). After undo, put the cursor at 183:15 and run Insert gallery.
+Keep these as the last lines, with no newline after the embed. Select 304:0 to 304:15 (one-click conversion). After undo, put the cursor at 304:15 and run Insert gallery.
 
 ![[square.svg]]

@@ -662,6 +662,206 @@ describe("classifySelection", () => {
 	});
 });
 
+describe("single-dollar math", () => {
+	/** Clipboard text of Copy as gallery, or null when the command is not offered. */
+	const copied = (doc: string, from = 0, to = doc.length): string | null => {
+		const { kind, embeds } = classifySelection(doc, from, to);
+		return kind === "mixed" ? buildGalleryCallout(embeds, "gallery") : null;
+	};
+
+	it("protects image syntax inside an expression and keeps a visible embed beside it", () => {
+		const doc = "$x ![[a.png]] y$ ![[b.png]]";
+		expect(classifySelection(doc, 0, doc.length)).toEqual({ kind: "mixed", embeds: ["![[b.png]]"] });
+		expect(copied(doc)).toBe("> [!gallery]\n> ![[b.png]]");
+		expect(convert(doc, 0, doc.length)).toBeNull();
+		const inner = doc.indexOf("![[a.png]]");
+		expect(classifySelection(doc, inner, inner + 10).kind).toBe("none");
+	});
+
+	it("protects wiki and Markdown embeds that fill a whole expression line", () => {
+		for (const doc of ["$x ![[a.png]] y$", "$x ![](a.png) y$", "> $x ![[a.png]] y$"]) {
+			expect(classifySelection(doc, 0, doc.length).kind, doc).toBe("none");
+			expect(convert(doc, 0, doc.length), doc).toBeNull();
+			expect(copied(doc), doc).toBeNull();
+		}
+	});
+
+	it("keeps a visible embed between two expressions", () => {
+		expect(extractImageEmbeds("$x ![[a.png]] y$ ![[b.png]] $z$")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("$x$ ![[a.png]]")).toEqual(["![[a.png]]"]);
+		expect(extractImageEmbeds("![[a.png]] $x ![[b.png]] y$")).toEqual(["![[a.png]]"]);
+	});
+
+	it("treats escaped dollars as text", () => {
+		const opener = "\\$x ![[a.png]] y$";
+		expect(classifySelection(opener, 0, opener.length)).toEqual({ kind: "mixed", embeds: ["![[a.png]]"] });
+		expect(copied(opener)).toBe("> [!gallery]\n> ![[a.png]]");
+		expect(extractImageEmbeds("$x \\$ ![[a.png]] y$")).toEqual([]);
+		expect(extractImageEmbeds("$x ![[a.png]] \\$ y$ ![[b.png]]")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("\\\\$x ![[a.png]] y$")).toEqual([]);
+		expect(extractImageEmbeds("$x ![[a.png]] y\\\\\\$ z$")).toEqual([]);
+	});
+
+	it("keeps images after currency text visible", () => {
+		const line = "$5 and $10 ![[a.png]]";
+		expect(classifySelection(line, 0, line.length)).toEqual({ kind: "mixed", embeds: ["![[a.png]]"] });
+		expect(copied(line)).toBe("> [!gallery]\n> ![[a.png]]");
+		const sentence = "Costs $5, see ![[a.png]] for the $10 deal.";
+		expect(extractImageEmbeds(sentence)).toEqual(["![[a.png]]"]);
+		expect(extractImageEmbeds("![[a.png]] costs $5 and ![[b.png]] costs $10")).toEqual([
+			"![[a.png]]",
+			"![[b.png]]",
+		]);
+	});
+
+	it("converts image lines that follow a price line", () => {
+		const doc = "Prices: $5 and $10\n![[a.png]]\n![[b.png]]\n";
+		const from = doc.indexOf("!");
+		expect(classifySelection(doc, from, doc.length)).toEqual({
+			kind: "images",
+			embeds: ["![[a.png]]", "![[b.png]]"],
+		});
+		expect(convert(doc, from, doc.length)).toBe(
+			"Prices: $5 and $10\n> [!gallery]\n> ![[a.png]]\n> ![[b.png]]\n"
+		);
+	});
+
+	it.each([
+		["an opener before whitespace", "$ x ![[a.png]] y$"],
+		["a closer after whitespace", "$x ![[a.png]] y $"],
+		["a closer before a digit", "$x ![[a.png]] y$5"],
+		["an unclosed opener", "$x ![[a.png]]"],
+		["a dollar in inline code", "`$` ![[a.png]] $`"],
+		["a dollar in a link label", "[$a](https://x.test) ![[a.png]] b$"],
+		["a dollar in brackets", "[a $b] ![[a.png]] c$"],
+		["an expression that closes first", "$x$y ![[a.png]] z$"],
+	])("keeps the embed after %s", (_name, doc) => {
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
+	});
+
+	it.each([
+		["a letter before the opener", "a$x ![[a.png]] y$"],
+		["a letter after the closer", "$x ![[a.png]] y$a"],
+		["digits inside", "$5 and ![[a.png]] 10$"],
+		["a backtick inside", "$a `b ![[a.png]] c$"],
+		["a comment inside", "$x <!-- ![[a.png]] --> y$"],
+		["a dollar pair as closer", "$x ![[a.png]] y$$"],
+		["a literal dollar before the opener", "a $$x ![[a.png]] y$"],
+		["Reading view skipping an invalid closer", "$x ![[a.png]] y $z$"],
+		["Reading view skipping a closer before a digit", "$x ![[a.png]] y$5 z$"],
+		["Reading view closing after an escaped backslash", "$x ![[a.png]] y\\\\$"],
+		["Reading view spanning lines", "$x\n![[a.png]]\ny$"],
+		["Reading view spanning quoted lines", "> $x\n> ![[a.png]]\n> y$"],
+		["Reading view spanning a price", "$5 for A\n![[a.png]]\nand 3$ back"],
+		["Live Preview skipping a closer after a backslash", "$x y\\\\$ ![[a.png]] z$"],
+	])("protects the embed with %s", (_name, doc) => {
+		expect(extractImageEmbeds(doc)).toEqual([]);
+		const start = doc.indexOf("![");
+		expect(classifySelection(doc, start, doc.indexOf("]", start + 4) + 2).kind).toBe("none");
+	});
+
+	it.each([
+		["Reading view closing at a line start", "$x\n![[a.png]]\n$"],
+		["Reading view opening before a line break", "$\n![[a.png]] x$"],
+		["a closer after a quote marker", "> $x\n> ![[a.png]]\n> $"],
+		["a closer right after a bare quote marker", ">$x\n>![[a.png]]\n>$"],
+		["a closer at the content indent of a list item", "- $x\n  ![[a.png]]\n  $"],
+		["a closer on a lazy line of a list item", "- $x\n![[a.png]]\n$"],
+		["a closer on a CRLF line start", "$x\r\n![[a.png]]\r\n$"],
+		["an ordered marker that cannot interrupt", "Costs $5 and\n![[a.png]]\n2. item $x$"],
+		["an indented marker that continues the paragraph", "Costs $5 and\n![[a.png]]\n    - item $x$"],
+		["pipes without a delimiter row", "$5 | ![[a.png]] | $x$"],
+		["a table that starts inside a paragraph", "Costs $5 and\n| a | b |\n| - | - |\n| ![[a.png]] | $x$ |"],
+		["an escaped pipe in a cell", "| a | b |\n| --- | --- |\n| $x \\| ![[a.png]] y$ | c |"],
+		["a paragraph after a table", "| a | b |\n| - | - |\n| c | d |\nbar\n$5 | ![[a.png]] | $x$"],
+		["a quoted table in Live Preview", "> | a | b | c |\n> | - | - | - |\n> | $a | ![[a.png]] | b$ |"],
+		["a table in a list item in Live Preview", "- | a | b | c |\n  | - | - | - |\n  | $a | ![[a.png]] | b$ |"],
+		["one table cell", "| a |\n| - |\n| $5 ![[a.png]] $x$ |"],
+		["an expression around an autolink", "$x <https://x.test/ ![[a.png]] y$>"],
+		["a row without the header's leading pipe", "| a | b |\n| --- | --- |\n$x | y\n![[a.png]]\nz$"],
+		["a row with a leading pipe the header lacks", "a | b\n--- | ---\n| $x | y\n![[a.png]]\nz$"],
+		["a delimiter without the header's leading pipe", "| a | b |\n--- | ---\n$x | y\n![[a.png]]\nz$"],
+		["a host and port that is no autolink", "See <localhost:5001/$x> ![[a.png]] y$"],
+		["a scheme Live Preview does not link", "See <ab://x/$x> ![[a.png]] y$"],
+		["a scheme without slashes", "See <http:x/$x> ![[a.png]] y$"],
+		["a closer after a tab the list indent consumes in part", "- $x\n  ![[a.png]]\n\t$"],
+		["a callout marker after the first quote line", "> a\n>\n> [!note] Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a callout marker followed by a link", "> [!note](https://x.test) Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a callout marker followed by text", "> [!note]x Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a fold marker followed by text", "> [!note]-x Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a callout marker after a listed callout title", "- > [!note] a\n  > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
+		["a callout marker after a listed heading", "- > # Head\n  > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
+		["a callout marker after an ordered listed title", "1. > [!note] a\n   > [!tip] Prices in $\n   > ![[a.png]]\n   > Total 10$"],
+		["a callout marker after a title in a quoted list", "> - > [!note] a\n>   > [!tip] Prices in $\n>   > ![[a.png]]\n>   > Total 10$"],
+		["a dollar right after the bracket of an email autolink", "See <$a@x.test> ![[a.png]] y$"],
+		["a dollar right after the bracket of a dotless email autolink", "See <$a@x> ![[a.png]] y$"],
+	])("protects the embed with %s", (_name, doc) => {
+		expect(extractImageEmbeds(doc)).toEqual([]);
+		const start = doc.indexOf("![");
+		expect(classifySelection(doc, start, doc.indexOf("]", start + 4) + 2).kind).toBe("none");
+	});
+
+	it.each([
+		["a closer after a space at a line start", "$x\n![[a.png]]\n $"],
+		["a closer after a quote marker and a space", "> $x\n> ![[a.png]]\n>  $"],
+		["a closer past the content indent of a list item", "- a\n  $x\n  ![[a.png]]\n   $"],
+		["a price before a list item", "Costs $5 and\n![[a.png]]\n- item $x$"],
+		["a price before a quoted list item", "> Costs $5 and\n> ![[a.png]]\n> - item $x$"],
+		["dollars in other table cells", "| a | b | c |\n| --- | --- | --- |\n| $5 | ![[a.png]] | $x$ |"],
+		["dollars in other header cells", "| $5 | ![[a.png]] | $x$ |\n| --- | --- | --- |\n| a | b | c |"],
+		["an expression across cells", "| a | b | c |\n| - | - | - |\n| $a | ![[a.png]] | b$ |"],
+		["a table without outer pipes", "a | b | c\n--- | --- | ---\n$a | ![[a.png]] | b$"],
+		["aligned delimiter cells", "| a | b | c |\n|:-:|--:|:--|\n| $5 | ![[a.png]] | $x$ |"],
+		["an expression across rows", "| a | b |\n| - | - |\n| $a | c |\n| ![[a.png]] | b$ |"],
+		["dollars in angle autolinks", "See <https://x.test/$a> ![[a.png]] <https://y.test/$b> end"],
+		["dollars in email autolinks", "See <a$b@x.test> ![[a.png]] <c$d@y.test> end"],
+		["a closer after a tab past the content indent", "- $x\n  ![[a.png]]\n  \t$"],
+		["a closer after a tab and a space past the content indent", "- $x\n  ![[a.png]]\n  \t $"],
+		["a dollar in a callout title", "> [!note] Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a dollar in a nested callout title", "> [!note] a\n> > [!tip]- Prices in $\n> > ![[a.png]]\n> > Total 10$"],
+		["a dollar in a callout title after a fold marker", "> [!note]+ Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a dollar in a callout title after a tab", "> [!note]\tPrices in $\n> ![[a.png]]\n> Total 10$"],
+		["a dollar in a listed callout title", "- > [!note] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
+		["a dollar in a callout title of the next list item", "- > [!note] a\n- > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
+	])("keeps the embed visible with %s", (_name, doc) => {
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
+		expect(copied(doc)).toBe("> [!gallery]\n> ![[a.png]]");
+	});
+
+	it("converts image lines before a list item that closes a price", () => {
+		const doc = "Costs $5 and\n![[a.png]]\n![[b.png]]\n- item $x$";
+		const from = doc.indexOf("!");
+		const to = doc.indexOf("\n-");
+		expect(classifySelection(doc, from, to)).toEqual({ kind: "images", embeds: ["![[a.png]]", "![[b.png]]"] });
+		expect(convert(doc, from, to)).toBe(
+			"Costs $5 and\n> [!gallery]\n> ![[a.png]]\n> ![[b.png]]\n\n- item $x$"
+		);
+	});
+
+	it("ends an expression at a blank line", () => {
+		expect(extractImageEmbeds("$x\n\n![[a.png]] y$")).toEqual(["![[a.png]]"]);
+	});
+
+	// The leading price makes every math reading run.
+	const hugeTables = (pipes: number) => [
+		["header", "Costs $5\n\nx" + " |".repeat(pipes) + "\n- | -\n\n![[a.png]]"],
+		["row", "Costs $5\n\na | b\n- | -\nx" + " |".repeat(pipes) + "\n\n![[a.png]]"],
+	];
+
+	it.each(hugeTables(150_000))("classifies a table with a huge %s without throwing", (_name, doc = "") => {
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
+		const start = doc.indexOf("![");
+		expect(classifySelection(doc, start, doc.length).kind).toBe("images");
+	});
+
+	it("bounds work across many unclosed openers", () => {
+		const doc = "$x ".repeat(2048) + "![[b.png]]";
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual(["![[b.png]]"]);
+		expect(counts.reads + counts.searched).toBeLessThan(64 * doc.length);
+	});
+});
+
 describe("buildSelectionReplacement", () => {
 	it("returns null for anything but an images selection", () => {
 		expect(buildSelectionReplacement("Notes ![[a.png]]", 0, 16, "gallery")).toBeNull();
@@ -844,8 +1044,41 @@ describe("fixture 02-commands", () => {
 	});
 
 	it("E1 converts the last line without a final newline", () => {
-		expect(applied([183, 0], [183, 15])).toBe(
-			docWith([183, 0], [183, 15], "> [!gallery]\n> ![[square.svg]]")
+		expect(applied([304, 0], [304, 15])).toBe(
+			docWith([304, 0], [304, 15], "> [!gallery]\n> ![[square.svg]]")
 		);
+	});
+
+	it("S7 converts image lines after a price line", () => {
+		expect(applied([184, 0], [185, 13])).toBe(
+			docWith([184, 0], [185, 13], "> [!gallery]\n> ![[wide.svg]]\n> ![[tall.svg]]")
+		);
+	});
+
+	it("S8 converts image lines before a list item", () => {
+		expect(applied([219, 0], [220, 13])).toBe(
+			docWith([219, 0], [220, 13], "> [!gallery]\n> ![[wide.svg]]\n> ![[tall.svg]]\n")
+		);
+	});
+
+	it("M6 to M11 copy only the images outside math", () => {
+		const wide = { kind: "mixed", embeds: ["![[wide.svg]]"] };
+		expect(kind([191, 0], [191, 33])).toEqual({ kind: "mixed", embeds: ["![[tall.svg]]"] });
+		expect(kind([197, 0], [197, 20])).toEqual(wide);
+		expect(kind([229, 0], [229, 28])).toEqual(wide);
+		expect(kind([235, 0], [235, 79])).toEqual(wide);
+		expect(kind([259, 0], [261, 11])).toEqual(wide);
+		expect(kind([273, 0], [275, 5])).toEqual(wide);
+	});
+
+	it("N10 to N17 protect images inside math", () => {
+		expect(kind([203, 0], [204, 26]).kind).toBe("none");
+		expect(kind([211, 0], [211, 13]).kind).toBe("none");
+		expect(kind([242, 0], [242, 13]).kind).toBe("none");
+		expect(kind([252, 0], [252, 13]).kind).toBe("none");
+		expect(kind([267, 0], [267, 40]).kind).toBe("none");
+		expect(kind([282, 2], [282, 15]).kind).toBe("none");
+		expect(kind([291, 4], [291, 17]).kind).toBe("none");
+		expect(kind([298, 0], [298, 41]).kind).toBe("none");
 	});
 });

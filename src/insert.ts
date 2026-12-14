@@ -76,6 +76,8 @@ function containerPrefix(text: string, parent: Container[] = []) {
 	let rest = continuation ?? text;
 	const owner: Container[] = continuation === null ? [] : [...parent];
 	let depth = owner.filter((part) => part === ">").length;
+	// Quotes after a list marker on this line open on this line.
+	let continued: number | null = null;
 	for (;;) {
 		const quote = QUOTE_MARKER.exec(rest);
 		if (quote) {
@@ -86,6 +88,7 @@ function containerPrefix(text: string, parent: Container[] = []) {
 		}
 		const list = LIST_MARKER.exec(rest);
 		if (list) {
+			continued ??= depth;
 			// Combine adjacent indents so blank lines cost nothing per nested list.
 			const indent = owner.at(-1);
 			if (typeof indent === "number") owner[owner.length - 1] = indent + list[0].length;
@@ -93,7 +96,7 @@ function containerPrefix(text: string, parent: Container[] = []) {
 			rest = rest.slice(list[0].length);
 			continue;
 		}
-		return { depth, rest, owner };
+		return { depth, rest, owner, continued: continued ?? depth };
 	}
 }
 
@@ -161,17 +164,69 @@ function referenceDestinationLine(lines: Line[], n: number, rest: string): boole
 		: /^[ \t]+["'(]/.test(suffix);
 }
 
-/** One way to read block structure the scanner cannot settle on its own. */
+/** How a view closes single-dollar math. Reading view takes the first valid closer in
+ *  the paragraph. Live Preview tries only the next unescaped dollar on the same line. */
+type InlineMath = "paragraph" | "line";
+
+/** One way to read Markdown the scanner cannot settle on its own. */
 interface Reading {
 	/** A line starting with `<` opens an HTML block (else it may be an autolink or text). */
 	html: boolean;
 	/** Indentation and possible list markers can continue the previous paragraph. */
 	lazyIndent: boolean;
+	math: InlineMath;
 }
+
+/** Where single-dollar math may start and end inside a chunk, chunk-relative.
+ *  `starts` holds each line's content start after its container markers: a closer
+ *  there follows a line break. Math never reaches past an offset in `stops`. */
+interface MathBounds {
+	starts: Set<number>;
+	stops: Set<number>;
+}
+
+/** Offsets of the pipes that separate table cells. A backslash escapes a pipe. */
+function cellPipes(text: string): number[] {
+	const pipes: number[] = [];
+	for (let k = 0; k < text.length; k++) {
+		if (text[k] === "\\") k++;
+		else if (text[k] === "|") pipes.push(k);
+	}
+	return pipes;
+}
+
+/** A table row has a cell pipe after its first character. A lone leading pipe
+ *  ends the table in Reading view. */
+function tableRow(rest: string): number[] | null {
+	const pipes = cellPipes(rest);
+	const first = rest.search(/\S/);
+	return pipes.some((k) => k > first) ? pipes : null;
+}
+
+/** Source offset of the content in `rest`. A tab the container prefix consumes in part
+ *  counts as prefix, so a closer right after it starts the line's content. */
+function contentStart(text: string, structure: string, rest: string): number {
+	const width = structure.length - rest.length;
+	if (structure === text) return width;
+	let column = 0;
+	for (let k = 0; k < text.length; k++) {
+		if (column >= width) return k;
+		column += text[k] === "\t" ? 4 - (column % 4) : 1;
+	}
+	return text.length;
+}
+
+/** A callout title is the first line of a quote. Obsidian parses it apart from the body.
+ *  An optional fold marker, then a space, a tab or the line end follows the type. */
+const CALLOUT_TITLE = /^\[![^\]\n]+\][+-]?(?=[ \t]|$)/;
+
+const TABLE_DELIMITER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
 /** Every combination of the ambiguous choices. */
 const READINGS: Reading[] = [true, false].flatMap((html) =>
-	[false, true].map((lazyIndent) => ({ html, lazyIndent }))
+	[false, true].flatMap((lazyIndent) =>
+		(["paragraph", "line"] as const).map((math) => ({ html, lazyIndent, math }))
+	)
 );
 
 /** Scan each chunk of prose before deciding whether the next line opens a block.
@@ -183,6 +238,14 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 	let paragraphDepth = 0;
 	const commentBlocks = new Map<number, { line: number; depth: number }>();
 	const referenceStarts = new Set<number>();
+	// Absolute offsets, turned into chunk-relative MathBounds on flush.
+	const mathStarts: number[] = [];
+	const mathStops: number[] = [];
+	// A table needs its header as the first line of a paragraph, then a delimiter row.
+	let header: { line: number; lead: boolean; pipes: number[] } | null = null;
+	// Whether the table's rows start with a pipe, or null outside a table. In both views
+	// a delimiter or row whose leading pipe differs from the header's ends the table.
+	let tableLead: boolean | null = null;
 
 	// Only the inline scanner can tell whether a line-leading <!-- is literal
 	// code. Once accepted, a block comment cannot take lazy continuation lines.
@@ -216,7 +279,11 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		if (start === null) return;
 		const base = start;
 		const chunk = doc.slice(base, lines[before - 1]?.end ?? base);
-		region = scanChunk(chunk, base, region, spans, referenceStarts, (open, inLabel) => {
+		const bounds: MathBounds = {
+			starts: new Set(mathStarts.map((n) => n - base)),
+			stops: new Set(mathStops.map((n) => n - base)),
+		};
+		region = scanChunk(chunk, base, region, spans, referenceStarts, bounds, reading.math, (open, inLabel) => {
 			const end = blockEnd(base + open, before, inLabel);
 			if (end !== null) return end === -1 ? -1 : end - base;
 			const close = chunk.indexOf("-->", open + 4);
@@ -224,12 +291,19 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		});
 		commentBlocks.clear();
 		referenceStarts.clear();
+		mathStarts.length = 0;
+		mathStops.length = 0;
+		header = null;
+		tableLead = null;
 		start = null;
 	}
 
 	let block: { owner: Container[]; close: RegExp } | null = null;
 	let listOwner: Container[] = [];
 	let html = false;
+	// Quote depth of the last line that went through containerPrefix, and its index.
+	let parsedLine = -1;
+	let parsedDepth = 0;
 	let i = 0;
 	if (lines[0]?.text.trimEnd() === "---") {
 		const close = lines.findIndex((l, n) => n > 0 && /^(---|\.\.\.)\s*$/.test(l.text));
@@ -258,9 +332,16 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		// Keep the marker when testing for blank lines, headings and other blocks.
 		const literalMarker = continues && quotes <= paragraphDepth && marker &&
 			((marker[1] !== undefined && Number(marker[1]) !== 1) || isBlank(content.slice(marker[0].length)));
-		const { depth, rest, owner } = literalMarker
-			? { depth: quotes, rest: content, owner: [] }
+		const { depth, rest, owner, continued } = literalMarker
+			? { depth: quotes, rest: content, owner: [], continued: quotes }
 			: containerPrefix(structure, listOwner);
+		// A list indent hides the previous line's quote markers from quoteDepth.
+		const previousDepth = Math.max(
+			quoteDepth(lines[i - 1]?.text ?? ""),
+			parsedLine === i - 1 ? parsedDepth : 0
+		);
+		parsedLine = i;
+		parsedDepth = depth;
 		listOwner = owner.length > depth ? owner : [];
 		const blank = isBlank(rest);
 		const heading = HEADING.test(rest);
@@ -306,9 +387,33 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 			commentBlocks.set(offset + text.indexOf("<!--"), { line: i, depth });
 		}
 		if (/^ {0,3}\[/.test(rest)) referenceStarts.add(offset + text.indexOf("["));
+		mathStarts.push(offset + contentStart(text, structure, rest));
+		// Only this reading keeps a list item in the paragraph. It ends the paragraph in both views.
+		if (start !== null && marker && !literalMarker) mathStops.push(offset);
+		// Tabs widen the prefix in `structure`, so count cell pipes from the line end.
+		const cells = offset + text.length - rest.length;
+		const row = tableRow(rest);
+		const lead = rest.startsWith("|");
+		if (tableLead !== null) {
+			// A line that is no row ends the table and starts a paragraph.
+			mathStops.push(offset);
+			if (row && lead === tableLead) for (const k of row) mathStops.push(cells + k);
+			else tableLead = null;
+		} else if (header && header.line === i - 1 && header.lead === lead &&
+			TABLE_DELIMITER.test(rest) && rest.includes("|")) {
+			tableLead = lead;
+			for (const pipe of header.pipes) mathStops.push(pipe);
+			mathStops.push(offset);
+		}
+		// Live Preview draws tables only outside quotes and lists. A callout is drawn
+		// like Reading view, but the scanner cannot tell it from a plain quote.
+		header = start === null && row && (reading.math === "paragraph" || owner.length === 0)
+			? { line: i, lead, pipes: row.map((k) => cells + k) }
+			: null;
+		const title = start === null && depth > Math.min(continued, previousDepth) && CALLOUT_TITLE.test(rest);
 		if (start === null) paragraphDepth = depth;
 		start ??= offset;
-		if (heading) flush(i + 1);
+		if (heading || title) flush(i + 1);
 	}
 	flush(lines.length);
 	return spans;
@@ -445,6 +550,71 @@ function opensMath(s: string, i: number): boolean {
 	return isBlank(containerPrefix(s.slice(lineStart(s, i), i)).rest);
 }
 
+const isDigit = (c: string | undefined): boolean => c !== undefined && c >= "0" && c <= "9";
+
+/** A dollar closes math before a non-digit, and after a character other than a space
+ *  or at the start of a line's content. Container markers do not count as spaces. */
+const validCloser = (s: string, j: number, bounds: MathBounds): boolean =>
+	(bounds.starts.has(j) || !isSpace(s[j - 1])) && !isDigit(s[j + 1]);
+
+/** For each offset, the first dollar at or after it that can close Reading view math:
+ *  valid, after an even run of backslashes, and with no stop in between. -1 when there
+ *  is none. Built backwards in one pass, so openers without a closer never rescan. */
+function paragraphClosers(s: string, bounds: MathBounds): Int32Array {
+	const next = new Int32Array(s.length + 1).fill(-1);
+	for (let j = s.length - 1; j >= 0; j--) {
+		let closer = bounds.stops.has(j + 1) ? -1 : next[j + 1] ?? -1;
+		if (s[j] === "$" && validCloser(s, j, bounds)) {
+			let slashes = 0;
+			while (s[j - 1 - slashes] === "\\") slashes++;
+			if (slashes % 2 === 0) closer = j;
+		}
+		next[j] = closer;
+	}
+	return next;
+}
+
+/** End of the single-dollar math opened at `i`, or null when the dollar is text. An
+ *  opener needs a following character that is neither a space nor another dollar. A
+ *  line break counts as neither. */
+function inlineMathEnd(
+	s: string,
+	i: number,
+	math: InlineMath,
+	bounds: MathBounds,
+	closers: () => Int32Array
+): number | null {
+	const next = s[i + 1];
+	if (next === undefined || next === "$" || next === " " || next === "\t") return null;
+	if (bounds.stops.has(i + 1)) return null;
+	if (math === "paragraph") {
+		// s[i + 1] is no dollar, so the first closer from there starts at i + 2.
+		const close = closers()[i + 1] ?? -1;
+		return close === -1 ? null : close + 1;
+	}
+	for (let j = i + 2; j < s.length && s[j] !== "\n" && !bounds.stops.has(j); j++) {
+		if (s[j] !== "$" || s[j - 1] === "\\") continue;
+		return validCloser(s, j, bounds) ? j + 1 : null;
+	}
+	return null;
+}
+
+/** End of an autolink such as `<https://x>` or `<a@b.c>` at `i`, or null. Its text is
+ *  literal, so a dollar inside it opens no math. Only URI forms that both views link
+ *  count: other schemes and URIs without `//` can still hold math. Live Preview reads
+ *  a dollar right after the bracket as math, so an email starting with one is no link. */
+function autolinkEnd(s: string, i: number): number | null {
+	AUTOLINK.lastIndex = i;
+	return AUTOLINK.exec(s) ? AUTOLINK.lastIndex : null;
+}
+
+const AUTOLINK = new RegExp(
+	"<(?:(?:https?|ftp|file)://[^\\x00-\\x20<>]*|" +
+		"(?!\\$)[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?" +
+		"(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)>",
+	"iy"
+);
+
 /** Return the closing delimiter of any comment or math region still open at chunk end. */
 function scanChunk(
 	s: string,
@@ -452,11 +622,14 @@ function scanChunk(
 	region: string | null,
 	out: EmbedSpan[],
 	referenceStarts: Set<number>,
+	bounds: MathBounds,
+	math: InlineMath,
 	commentEnd: CommentEnd
 ): string | null {
 	const failedTitles = new Map<string, number>();
 	const labels = new Map<number, number>();
 	const code = codeSpanEnds(s);
+	let closers: Int32Array | null = null;
 	let i = 0;
 	while (i < s.length) {
 		if (region) {
@@ -474,10 +647,14 @@ function scanChunk(
 		} else if (s.startsWith("%%", i) || (s.startsWith("$$", i) && opensMath(s, i))) {
 			region = s.slice(i, i + 2);
 			i += 2;
+		} else if (c === "$") {
+			i = inlineMathEnd(s, i, math, bounds, () => (closers ??= paragraphClosers(s, bounds))) ?? i + 1;
 		} else if (s.startsWith("<!--", i)) {
 			const end = commentEnd(i, false);
 			if (end === -1) return "-->";
 			i = end;
+		} else if (c === "<") {
+			i = autolinkEnd(s, i) ?? i + 1;
 		} else if (s.startsWith("![", i)) {
 			const wiki = /^!\[\[([^\][\n]*)\]\]/.exec(s.slice(i));
 			if (wiki) {
@@ -521,10 +698,12 @@ function scanChunk(
 	return region;
 }
 
-/** All embeds of `doc`. A span is eligible only when every reading finds it eligible. */
+/** All embeds of `doc`. A span is eligible only when every reading finds it eligible.
+ *  The math readings differ only when the document has a dollar. */
 function scanDocument(doc: string): { lines: Line[]; spans: EmbedSpan[] } {
 	const lines = splitLines(doc);
-	const [spans = [], ...others] = READINGS.map((reading) => scanReading(doc, lines, reading));
+	const readings = doc.includes("$") ? READINGS : READINGS.filter((r) => r.math === "paragraph");
+	const [spans = [], ...others] = readings.map((reading) => scanReading(doc, lines, reading));
 	const key = (span: EmbedSpan): string => `${span.start}:${span.end}`;
 	const agreed = others.map((list) => new Set(list.filter((s) => s.eligible).map(key)));
 	for (const span of spans) span.eligible &&= agreed.every((set) => set.has(key(span)));
