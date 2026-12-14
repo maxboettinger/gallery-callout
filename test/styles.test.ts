@@ -159,7 +159,7 @@ function rulesWith(declaration: RegExp, selector: RegExp = /./): Rule[] {
 function only(declaration: RegExp, selector?: RegExp): Rule {
 	const found = rulesWith(declaration, selector);
 	expect(found.length, String(declaration)).toBe(1);
-	return found[0] as Rule;
+	return found[0];
 }
 
 /** Split on `sep` outside parentheses, brackets and quotes. */
@@ -219,7 +219,7 @@ function matchCompound(compound: string, c: Callout, target: "callout" | "body")
 		const type = /^([a-z]+)/.exec(rest);
 		const pseudo = /^:(is|not)\(/.exec(rest);
 		if (cls) {
-			const name = cls[1] as string;
+			const name = cls[1];
 			const lone = c.multi ? [] : [LONE];
 			const own = target === "body" ? (c.body ?? []) : ["callout", "gc-gallery", ...lone, ...(c.classes ?? [])];
 			if (!own.includes(name)) return false;
@@ -375,6 +375,8 @@ describe("pane-based columns", () => {
 			.replace(/(\d)px/g, "$1")
 			.replace(/\b(min|max)\(/g, "Math.$1(");
 		expect(expression).toMatch(/^[\d\s.WNG()+\-*/,a-zA-Z]+$/);
+		// Evaluate the validated stylesheet expression to test its actual column sizing.
+		// eslint-disable-next-line @typescript-eslint/no-implied-eval -- The expression comes from the checked-in stylesheet and is validated above.
 		const minimum = new Function("W", "N", "G", `return ${expression};`) as (w: number, n: number, g: number) => number;
 		for (const G of [0, 4, 8, 12]) {
 			for (let N = 1; N <= 6; N++) {
@@ -484,7 +486,7 @@ describe("titles and folds", () => {
 						(classes.includes("gc-no-title") || tokens.includes("plain")) &&
 						!tokens.includes("title") &&
 						!classes.includes("is-collapsible");
-					expect(applies(hide(), titled(written, classes)), `${written} ${classes}`).toBe(want);
+					expect(applies(hide(), titled(written, classes)), `${written.join(",")} ${classes.join(",")}`).toBe(want);
 				}
 			}
 		}
@@ -518,7 +520,7 @@ describe("titles and folds", () => {
 			for (const tokens of subsets(["carousel", "plain", "title"])) {
 				for (const classes of subsets(["is-collapsible", "is-collapsed"])) {
 					const c = { tokens, classes, multi: true };
-					expect(applies(rule, c), `${part} ${tokens} ${classes}`).toBe(classes.includes("is-collapsed"));
+					expect(applies(rule, c), `${part} ${tokens.join(",")} ${classes.join(",")}`).toBe(classes.includes("is-collapsed"));
 				}
 			}
 		}
@@ -530,7 +532,7 @@ describe("titles and folds", () => {
 			for (const classes of subsets(["gc-no-title", "is-collapsible"])) {
 				const want = classes.includes("gc-no-title") && !classes.includes("is-collapsible") && tokens.length === 0;
 				const c = { ...titled(tokens, classes), body: ["gc-titleless-pad"] };
-				expect(applies(pad, c), `${tokens} ${classes}`).toBe(want);
+				expect(applies(pad, c), `${tokens.join(",")} ${classes.join(",")}`).toBe(want);
 			}
 		}
 	});
