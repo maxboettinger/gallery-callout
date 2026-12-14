@@ -60,7 +60,7 @@ Check these points again before you start.
    git push origin <version>
    ```
 
-2. The tag starts the [release workflow](../.github/workflows/release.yml), which builds the plugin and creates a draft release.
+2. The tag starts the [release workflow](../.github/workflows/release.yml). It installs dependencies, runs lint and tests, then builds the plugin. It creates a draft release only if all four commands pass.
 3. Check that the draft contains exactly `main.js`, `manifest.json` and `styles.css`.
 4. Compare the SHA-256 of the draft's `main.js` with a clean production build of the tagged commit, made with the workflow's Node.js version. Compare the other two files with that commit. Stop if anything differs.
 5. Write the release notes and publish the draft.
