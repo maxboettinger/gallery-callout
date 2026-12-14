@@ -1,11 +1,8 @@
 // Pure helpers behind the editor commands. DOM-free and editor-free: main.ts reads the
 // document text and selection, these functions decide, and main.ts applies the result.
 //
-// The scanner is deliberately conservative. Anything it cannot place with certainty
-// (code, comments, math, HTML, frontmatter, link labels and titles, malformed syntax) is
-// not an eligible embed, so uncertain input is never converted. Where block structure is
-// ambiguous, the document is read every plausible way and an embed counts only when every
-// reading finds it (see READINGS).
+// The scanner checks several interpretations of HTML blocks and indentation.
+// An embed counts only when every reading finds it (see READINGS).
 
 /** Callout header plus one empty quoted line, ready for the first embed. */
 export function galleryScaffold(type: string): string {
@@ -124,10 +121,19 @@ const READINGS: Reading[] = [true, false].flatMap((html) =>
 	[false, true].map((lazyIndent) => ({ html, lazyIndent }))
 );
 
-/** Marks each line as prose (scanned for embeds) or not: fenced and indented code,
- *  frontmatter and HTML blocks are never scanned. An unclosed fence runs to EOF. */
-function proseLines(lines: Line[], reading: Reading): boolean[] {
-	const prose = lines.map(() => false);
+/** Scan each chunk of prose before deciding whether the next line opens a block.
+ *  A fence or HTML tag inside an open comment is just part of the comment. */
+function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] {
+	const spans: EmbedSpan[] = [];
+	let region: string | null = null;
+	let start: number | null = null;
+	function flush(before: number): void {
+		if (start === null) return;
+		const end = lines[before - 1]?.end ?? start;
+		region = scanChunk(doc.slice(start, end), start, region, spans);
+		start = null;
+	}
+
 	let fence: { char: string; length: number; depth: number } | null = null;
 	let html = false;
 	let i = 0;
@@ -151,24 +157,31 @@ function proseLines(lines: Line[], reading: Reading): boolean[] {
 			if (isBlank(text)) html = false;
 			continue;
 		}
-		if (isBlank(text)) continue;
+		if (isBlank(text)) {
+			flush(i);
+			continue;
+		}
 		const { depth, rest } = containerPrefix(text);
 		const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rest);
 		const run = open?.[1];
-		if (run && !(run[0] === "`" && (open?.[2] ?? "").includes("`"))) {
-			fence = { char: run[0] ?? "`", length: run.length, depth };
-			continue;
-		}
+		const opensFence = run && !(run[0] === "`" && (open?.[2] ?? "").includes("`"));
 		const content = stripQuotes(text, quoteDepth(text)) ?? text;
-		const continues = reading.lazyIndent && prose[i - 1] === true;
-		if (/^(?: {4}|\t| {0,3}\t)/.test(content) && !continues) continue; // Indented code.
-		if (reading.html && /^ {0,3}<[A-Za-z/!?]/.test(content)) {
-			html = true;
-			continue;
+		const continues = reading.lazyIndent && start !== null;
+		const indented = /^(?: {4}|\t| {0,3}\t)/.test(content) && !continues;
+		// scanChunk handles <!-- even at line start, so code spans and escapes take precedence.
+		const opensHtml = reading.html && /^ {0,3}(?!<!--)<[A-Za-z/!?]/.test(content);
+		if (opensFence || indented || opensHtml) {
+			flush(i);
+			if (region !== "-->") {
+				if (opensFence) fence = { char: run[0] ?? "`", length: run.length, depth };
+				else html = opensHtml;
+				continue;
+			}
 		}
-		prose[i] = true;
+		start ??= lines[i]?.start ?? 0;
 	}
-	return prose;
+	flush(lines.length);
+	return spans;
 }
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
@@ -259,8 +272,7 @@ function opensMath(s: string, i: number): boolean {
 	return isBlank(containerPrefix(s.slice(lineStart(s, i), i)).rest);
 }
 
-/** Scans one paragraph-like chunk. Returns the `%%` or `$$` region still open at its
- *  end, which carries into the next chunk, or null. */
+/** Return the closing delimiter of any comment or math region still open at chunk end. */
 function scanChunk(s: string, base: number, region: string | null, out: EmbedSpan[]): string | null {
 	const failedTitles = new Map<string, number>();
 	let i = 0;
@@ -284,8 +296,8 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 			region = s.slice(i, i + 2);
 			i += 2;
 		} else if (s.startsWith("<!--", i)) {
-			const close = s.indexOf("-->", i + 4);
-			i = close === -1 ? s.length : close + 3;
+			region = "-->";
+			i += 4;
 		} else if (s.startsWith("![", i)) {
 			const wiki = /^!\[\[([^\][\n]*)\]\]/.exec(s.slice(i));
 			if (wiki) {
@@ -327,26 +339,6 @@ function scanChunk(s: string, base: number, region: string | null, out: EmbedSpa
 		}
 	}
 	return region;
-}
-
-function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] {
-	const prose = proseLines(lines, reading);
-	const spans: EmbedSpan[] = [];
-	let region: string | null = null;
-	for (let i = 0; i < lines.length; ) {
-		if (!prose[i] || isBlank(lines[i]?.text ?? "")) {
-			// A region stays open across blank lines; code lines are not scanned.
-			i++;
-			continue;
-		}
-		let j = i;
-		while (j + 1 < lines.length && prose[j + 1] && !isBlank(lines[j + 1]?.text ?? "")) j++;
-		const start = lines[i]?.start ?? 0;
-		const end = lines[j]?.end ?? start;
-		region = scanChunk(doc.slice(start, end), start, region, spans);
-		i = j + 1;
-	}
-	return spans;
 }
 
 /** All embeds of `doc`. A span is eligible only when every reading finds it eligible. */

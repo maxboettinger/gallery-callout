@@ -31,6 +31,25 @@ function convert(doc: string, from: number, to: number, type = "gallery"): strin
 	return edit ? doc.slice(0, edit.from) + edit.text + doc.slice(edit.to) : null;
 }
 
+/** Count indexed reads and indexOf search distances across document and paragraph slices. */
+function countedText(doc: string) {
+	const counts = { reads: 0, searched: 0 };
+	const wrap = (text: string): string => new Proxy(new String(text), {
+		get(target, key): unknown {
+			if (key === Symbol.toPrimitive) return () => text;
+			if (key === "slice") return (start: number, end?: number) => wrap(text.slice(start, end));
+			if (key === "indexOf") return (needle: string, start = 0) => {
+				const end = text.indexOf(needle, start);
+				counts.searched += (end === -1 ? text.length : end) - start;
+				return end;
+			};
+			if (typeof key === "string" && /^\d+$/.test(key)) counts.reads++;
+			return Reflect.get(target, key);
+		},
+	}) as string;
+	return { text: wrap(doc), counts };
+}
+
 describe("galleryScaffold", () => {
 	it("is a callout header plus one empty quoted line", () => {
 		expect(galleryScaffold("gallery")).toBe("> [!gallery]\n> ");
@@ -293,6 +312,58 @@ describe("classifySelection", () => {
 		expect(classifySelection("<!--\n![[a.png]]\n-->", 5, 15).kind).toBe("none");
 	});
 
+	it.each(["", "\n\n-->"])("rejects a hidden image when the comment ends with %j", (end) => {
+		const doc = "<!--\n\n![[a.png]]" + end;
+		const range = lineRange(doc, 2);
+		expect(classifySelection(doc, ...range)).toEqual({ kind: "none", embeds: [] });
+		expect(buildSelectionReplacement(doc, ...range, "gallery")).toBeNull();
+	});
+
+	it("copies only visible images around comments that span paragraphs", () => {
+		const doc = [
+			"![[a.png]]", "<!--", "", "![](hidden.png)", "", "-->", "![[b.png]]",
+			"Text <!--", "", "![[hidden.png]]",
+		].join("\r\n");
+		const embeds = ["![[a.png]]", "![[b.png]]"];
+		expect(classifySelection(doc, 0, doc.length)).toEqual({ kind: "mixed", embeds });
+		expect(extractImageEmbeds(doc)).toEqual(embeds);
+		expect(classifySelection(doc, ...lineRange(doc, 6)).kind).toBe("images");
+	});
+
+	it.each(["<!-- closed -->", "<!--\ntext\n-->", "<!--\n\n~~~\n\n-->"])(
+		"resumes on the line immediately after %j",
+		(comment) => {
+			const doc = comment + "\n![[a.png]]";
+			expect(classifySelection(doc, comment.length + 1, doc.length).kind).toBe("images");
+		}
+	);
+
+	it("resumes after an inline closer and skips the next comment", () => {
+		const doc = "Text <!--\n\n![[hidden.png]] --> ![[a.png]] <!-- ![[hidden.png]] --> ![[b.png]]";
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]", "![[b.png]]"]);
+		expect(extractImageEmbeds("<!--\n\n    -->\n![[a.png]]")).toEqual(["![[a.png]]"]);
+	});
+
+	it("recognizes a real fence after a comment containing a fence marker", () => {
+		const doc = "<!--\n~~~\n-->\n~~~\n![[hidden.png]]\n~~~\n![[a.png]]";
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
+	});
+
+	it.each(["`<!--`", "`start\n<!--\nend`", "~~~\n<!--\n~~~", "    <!--", "\\<!--"])(
+		"ignores a literal comment opener in %j",
+		(literal) => {
+			expect(extractImageEmbeds(literal + "\n\n![[a.png]]")).toEqual(["![[a.png]]"]);
+		}
+	);
+
+	it("bounds searches across repeated openers in an unclosed comment", () => {
+		const doc = "![[a.png]]\n" + "<!--\n\n![[hidden.png]]\n\n".repeat(256);
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual(["![[a.png]]"]);
+		expect(counts.searched).toBeGreaterThan(doc.length);
+		expect(counts.searched + counts.reads).toBeLessThan(16 * doc.length);
+	});
+
 	it("skips frontmatter and HTML blocks", () => {
 		expect(classifySelection("---\n![[a.png]]\n---", 4, 14).kind).toBe("none");
 		expect(classifySelection("<div>\n![[a.png]]\n</div>", 6, 16).kind).toBe("none");
@@ -324,20 +395,10 @@ describe("classifySelection", () => {
 		{ missing: "link closer", suffix: ")" + " ".repeat(1280) + "\n" },
 	])("bounds character reads for repeated titles missing a $missing", ({ suffix }) => {
 		const doc = "[x](url (\n".repeat(128) + suffix + "![[a.png]]";
-		let reads = 0;
-		// Keep the counter on full-document slices so it also sees the paragraph scan.
-		const counted = new Proxy(new String(doc), {
-			get(target, key, receiver: unknown): unknown {
-				if (key === Symbol.toPrimitive) return () => doc;
-				if (key === "slice") return (start: number, end?: number) =>
-					start === 0 && end === doc.length ? receiver : doc.slice(start, end);
-				if (typeof key === "string" && /^\d+$/.test(key)) reads++;
-				return Reflect.get(target, key);
-			},
-		}) as string;
-		expect(classifySelection(counted, doc.indexOf("!"), doc.length).kind).toBe("images");
-		expect(reads).toBeGreaterThan(doc.length);
-		expect(reads).toBeLessThan(32 * doc.length);
+		const { text, counts } = countedText(doc);
+		expect(classifySelection(text, doc.indexOf("!"), doc.length).kind).toBe("images");
+		expect(counts.reads).toBeGreaterThan(doc.length);
+		expect(counts.reads).toBeLessThan(32 * doc.length);
 	});
 
 	it("skips escaped title delimiters and resumes after each closed title", () => {
