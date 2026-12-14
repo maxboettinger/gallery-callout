@@ -122,6 +122,8 @@ export default class GalleryCalloutPlugin extends Plugin {
 	// settings object while a write is pending, including when a write fails.
 	saveSettings(changes: Partial<GallerySettings>): Promise<void> {
 		this.pendingSave = this.pendingSave.then(async () => {
+			// A queued Apply can restore the type that was active when the user clicked.
+			if (changes.calloutType === this.settings.calloutType && Object.keys(changes).length === 1) return;
 			const next = { ...this.settings, ...changes };
 			try {
 				await this.saveData(next);

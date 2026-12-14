@@ -233,7 +233,6 @@ export class GallerySettingTab extends PluginSettingTab {
 			new Notice(validateCalloutType(raw) ?? "Invalid callout type.");
 			return;
 		}
-		if (type === this.plugin.settings.calloutType) return;
 		await this.plugin.saveSettings({ calloutType: type });
 		// The user may have hidden the tab or started another edit during the write.
 		if (this.draft !== raw || this.plugin.settings.calloutType !== type) return;
