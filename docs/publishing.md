@@ -9,7 +9,7 @@ This guide covers the first directory release. The maintainer approves the versi
 - The tag `1.0.0` exists and points to older source (`af9e789`). Leave it there and do not reuse it.
 - The plugin has no public directory listing. Public pages do not show whether a submission has been started.
 - The next version is not decided. Steps below write it as `<version>`.
-- `minAppVersion` is `1.6.0`. The development version was tested on 1.6.2 and 1.15.1, not on 1.6.0.
+- `minAppVersion` is `1.6.2`. The development version was tested on 1.6.2 and 1.15.1.
 
 Check these points again before you start.
 

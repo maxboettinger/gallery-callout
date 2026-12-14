@@ -98,7 +98,8 @@ CRLF input is covered by unit tests only. No fixture claims that the editor pres
 |---|---|---|---|
 | K1 | Tab reaches the image with a visible outline. Enter and Space open a named dialog with focus on Close. Tab and Shift+Tab stay on it. Escape returns focus to the image. | not run | not run |
 | K2 | As K1. Focus stays in the dialog. Arrows step, image description and position update. | not run | not run |
-| K3 | Current dot is announced as current and follows arrows, dots and scrolling. | not run | not run |
+| K3 controls | With a screen reader on, start on slide 1. The live region starts empty. Activate Next, Previous, then dot 3. Hear "Image 2 of 5", "Image 1 of 5" and "Image 3 of 5" once each, immediately. Activate dot 3 again. Hear no position. | not run | not run |
+| K3 swipes | Drag past the midpoint and back before releasing. Hear no position when the slide snaps back. Swipe to slide 4. Hear "Image 4 of 5" once when scrolling stops. Only dot 4 has `aria-current="true"`. | not run | not run |
 | K4 | Tab order follows the document. Links keep native focus and activation. | not run | not run |
 | K5 | The broken image gets no focus stop. | not run | not run |
 | Viewer setting off, then on | Openers and zoom cursor disappear and return once. | not run | not run |
@@ -194,4 +195,4 @@ Expected: four, fewer, four. Never more than four, checked throughout the resize
 | 04 L1 to L8, T5, O15 | Metadata matches without case. Carousel wins over masonry, masonry over grid. Layout and controls agree. | not run |
 | 04 L9 `square.svg` with display text `2024` | Record whether Obsidian applies it as a width and whether a caption appears. | not run |
 | 03 K2 and K3 in a pop-out window | Carousel controls work. Record layout and viewer limits. No pop-out viewer is advertised. | not run |
-| All fixtures on Obsidian 1.6.0 | Record failures. An untested minimum stays open. | not run |
+| All fixtures on Obsidian 1.6.2 | Record failures. An untested minimum stays open. | not run |

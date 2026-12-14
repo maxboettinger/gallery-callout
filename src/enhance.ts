@@ -525,19 +525,23 @@ function carouselPosition(content: HTMLElement, count: number) {
 	return { index, width, gap, rtl: style.direction === "rtl" };
 }
 
-function markCurrentDot(dots: HTMLElement[], index: number): void {
+function markCurrentDot(dots: HTMLElement[], index: number, settled: boolean): void {
 	const current = dots[index];
-	// A click, scroll and scrollend can all report the same slide.
-	if (current.getAttribute("aria-current") === "true") return;
-	const previous = dots.find((dot) => dot.hasAttribute("aria-current"));
-	previous?.removeClass("gc-active");
-	previous?.removeAttribute("aria-current");
-	current.addClass("gc-active");
-	current.setAttribute("aria-current", "true");
-	// Stay silent on initial render. Resolve the live region in the visible clone.
-	if (previous && current.parentElement) {
-		controls(current.parentElement, "gc-position")[0]?.setText(imagePosition(index, dots.length));
+	if (current.getAttribute("aria-current") !== "true") {
+		const previous = dots.find((dot) => dot.hasAttribute("aria-current"));
+		previous?.removeClass("gc-active");
+		previous?.removeAttribute("aria-current");
+		current.addClass("gc-active");
+		current.setAttribute("aria-current", "true");
 	}
+
+	// Dots track the gesture. Remember the settled slide on the visible clone so
+	// a snap back or a scrollend after a control click stays silent.
+	if (!settled || !current.parentElement) return;
+	const region = controls(current.parentElement, "gc-position")[0];
+	if (!region || region.dataset.gcIndex === String(index)) return;
+	if (region.dataset.gcIndex !== undefined) region.setText(imagePosition(index, dots.length));
+	region.dataset.gcIndex = String(index);
 }
 
 /** Delegated handler for carousel prev/next buttons and paging dots. Registered on each
@@ -569,7 +573,7 @@ export function handleCarouselControlClick(evt: MouseEvent, target: Element): bo
 	// index is already known here anyway.
 	const left = carouselOffset(clamped, position.width, position.gap, position.rtl);
 	content.scrollTo({ left, behavior: "instant" });
-	markCurrentDot(dots, clamped);
+	markCurrentDot(dots, clamped, true);
 	return true;
 }
 
@@ -584,7 +588,8 @@ export function updateCarouselDots(evt: Event): void {
 	if (!callout?.hasClass(GALLERY_MARKER)) return;
 	const dots = ownedDots(callout);
 	if (dots.length === 0) return;
-	markCurrentDot(dots, carouselPosition(content, dots.length).index);
+	const settled = evt.type === "scrollend" || !("onscrollend" in content);
+	markCurrentDot(dots, carouselPosition(content, dots.length).index, settled);
 }
 
 /** Shared by render children, visible clones, settings changes and late image events. */
@@ -668,5 +673,5 @@ function buildCarouselControls(callout: HTMLElement, count: number): void {
 			attr: { "aria-label": `Go to image ${i + 1}` },
 		});
 	}
-	markCurrentDot(ownedDots(callout), active);
+	markCurrentDot(ownedDots(callout), active, true);
 }

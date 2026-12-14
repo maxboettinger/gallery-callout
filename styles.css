@@ -224,10 +224,14 @@ body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img[data-gc-focu
 	outline: var(--size-2-1) solid var(--interactive-accent);
 	outline-offset: var(--size-2-1);
 }
-/* Keep both bands inside clipped embeds. Inset shadows paint behind image pixels. */
-.callout.gc-gallery > .callout-content img[data-gc-focusable]:focus-visible {
+/* Reserve the outer band so focusing an auto-sized image cannot rebalance masonry.
+   Both bands stay inside clipped embeds. */
+.callout.gc-gallery > .callout-content img[data-gc-focusable] {
 	box-sizing: border-box;
-	border: var(--size-2-1) solid #fff;
+	border: var(--size-2-1) solid transparent;
+}
+.callout.gc-gallery > .callout-content img[data-gc-focusable]:focus-visible {
+	border-color: #fff;
 	outline: var(--size-2-1) solid #000;
 	outline-offset: calc(-1 * var(--size-2-2));
 }
