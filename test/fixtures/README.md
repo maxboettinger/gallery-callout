@@ -99,10 +99,18 @@ CRLF input is covered by unit tests only. No fixture claims that the editor pres
 | K1 | Tab reaches the image with a visible outline. Enter and Space open a named dialog with focus on Close. Tab and Shift+Tab stay on it. Escape returns focus to the image. | not run | not run |
 | K2 | As K1. Focus stays in the dialog. Arrows step, image description and position update. | not run | not run |
 | K3 controls | With a screen reader on, start on slide 1. The live region starts empty. Activate Next, Previous, then dot 3. Hear "Image 2 of 5", "Image 1 of 5" and "Image 3 of 5" once each, immediately. Activate dot 3 again. Hear no position. | not run | not run |
-| K3 swipes | Drag past the midpoint and back before releasing. Hear no position when the slide snaps back. Swipe to slide 4. Hear "Image 4 of 5" once when scrolling stops. Only dot 4 has `aria-current="true"`. | not run | not run |
+| K3 swipes | Drag past the midpoint, hold for half a second, then drag back before releasing. Hear no position when the slide snaps back. Swipe to slide 4. Hear "Image 4 of 5" once when scrolling stops. Only dot 4 has `aria-current="true"`. | not run | not run |
 | K4 | Tab order follows the document. Links keep native focus and activation. | not run | not run |
 | K5 | The broken image gets no focus stop. | not run | not run |
 | Viewer setting off, then on | Openers and zoom cursor disappear and return once. | not run | not run |
+
+Repeat both K3 rows without `scrollend`. In an isolated desktop fixture, disable the plugin and run this in DevTools before enabling it again. Reload the app afterwards to restore native events.
+
+```js
+delete HTMLElement.prototype.onscrollend;
+delete Element.prototype.onscrollend;
+window.addEventListener("scrollend", event => event.stopImmediatePropagation(), true);
+```
 
 ### 7. Disable, re-enable, reload (01, 03)
 
