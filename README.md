@@ -95,7 +95,9 @@ Both selection commands keep eligible embeds exactly as written, in order. "Copy
 
 The commands look for image embeds in the note's Markdown. They skip note and PDF embeds and try to exclude images in code, comments, `$$` math, HTML blocks, frontmatter and links. When the scanner recognizes an HTML comment, it skips past blank lines until `-->` or the end of the note. Indentation or a list marker can limit a selection to copying or make both commands unavailable.
 
-The commands also skip image syntax inside math between single `$` signs when Reading view or Live Preview shows it as math. Reading view lets this math span lines of a paragraph, Live Preview does not. An opening `$` needs a character other than a space after it. A closing `$` needs a character other than a space before it and no digit after it. An escaped `\$` is text. The images after prices such as "$5 and $10" therefore stay available.
+The commands also skip image syntax inside math between single `$` signs when Reading view or Live Preview shows it as math. Reading view lets this math span lines of a paragraph, Live Preview does not. An opening `$` needs a character other than a space after it. A closing `$` needs a character other than a space before it and no digit after it, or it starts a line. An escaped `\$` is text, and so is a `$` in an autolink such as `<https://example.com/$a>`. Math ends at a list item and at a table cell. The images after prices such as "$5 and $10" therefore stay available.
+
+Live Preview draws a callout like Reading view, so a table inside a callout bounds math at its cells there. The scanner cannot tell a callout from a plain quote, where Live Preview shows the table as text. It therefore keeps math across cells of a quoted table, and the commands leave such images out.
 
 The scanner can still interpret Markdown differently from Obsidian. For example, Live Preview can show the rest of a note as source after a `$$` in the middle of a line, while the scanner treats that `$$` as text. Check the selected Markdown before converting it and the copied gallery before sharing it.
 
