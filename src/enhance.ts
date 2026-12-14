@@ -16,6 +16,8 @@ import type { GallerySettings } from "./settings";
 export const GALLERY_MARKER = "gc-gallery";
 
 const CAPTION_WRAPPER = "gc-item";
+// Live Preview copies attributes. A per-load value distinguishes our clones from authored HTML.
+const CAPTION_OWNER = crypto.getRandomValues(new Uint32Array(2)).join("-");
 
 /** Direct element children of `parent` that carry `cls`. Owned paths are always direct, so
  *  a nested callout's title, content or controls never answer for its parent. */
@@ -47,12 +49,9 @@ export function galleryCalloutOf(el: Element): HTMLElement | null {
 /** Item kind of one rendered element, or null for anything that keeps the callout native.
  *  Images: a bare `img`, an image embed by class, or an embed whose target has an image
  *  extension (unloaded, missing or failed). An anchor counts only when it encloses exactly
- *  one image item and no text. A caption wrapper counts as its item. */
+ *  one image item and no text. Wrappers are valid only at the top level. */
 function itemKind(el: HTMLElement): "image" | "linked-image" | null {
-	if (el.hasClass(CAPTION_WRAPPER)) {
-		const inner = el.firstElementChild;
-		return inner?.instanceOf(HTMLElement) ? itemKind(inner) : null;
-	}
+	if (el.hasClass(CAPTION_WRAPPER) || el.hasClass("callout")) return null;
 	if (el.localName === "img") return "image";
 	if (el.localName === "a") {
 		const inner = el.firstElementChild;
@@ -88,7 +87,8 @@ export function ownedItems(callout: HTMLElement): HTMLElement[] | null {
 		} else if (!inParagraph && node.localName === "p") {
 			for (const child of Array.from(node.childNodes)) visit(child, true);
 		} else {
-			const kind = itemKind(node);
+			const core = itemCore(node);
+			const kind = core && itemKind(core);
 			nodes.push({ kind: kind ?? "other" });
 			if (kind) items.push(node);
 		}
@@ -97,9 +97,17 @@ export function ownedItems(callout: HTMLElement): HTMLElement[] | null {
 	return isOwnedGalleryContent(nodes) ? items : null;
 }
 
-/** The element a layout item stands for, with its caption wrapper removed. */
-function itemCore(item: HTMLElement): Element | null {
-	return item.hasClass(CAPTION_WRAPPER) ? item.firstElementChild : item;
+/** Accept only the exact span pair we create. Count text nodes too, so no prose is skipped. */
+function itemCore(item: HTMLElement): HTMLElement | null {
+	if (!item.hasClass(CAPTION_WRAPPER)) return item;
+	if (item.localName !== "span" || item.getAttribute("data-gc-owner") !== CAPTION_OWNER) return null;
+	if (item.childNodes.length !== 2) return null;
+	const core = item.firstChild;
+	const caption = item.lastChild;
+	if (!core?.instanceOf(HTMLElement) || !caption?.instanceOf(HTMLElement)) return null;
+	if (caption.localName !== "span" || !caption.hasClass("gc-caption")) return null;
+	if (caption.childNodes.length !== 1 || caption.firstChild?.nodeType !== Node.TEXT_NODE) return null;
+	return core;
 }
 
 /** Viewer targets of an owned gallery: its loaded, unlinked images in layout order.
@@ -116,8 +124,8 @@ export function ownedImages(callout: HTMLElement): HTMLImageElement[] {
 	return images;
 }
 
-/** Caption wrappers in owned item positions. */
-function ownedWrappers(callout: HTMLElement): HTMLElement[] {
+/** Candidate wrappers in direct item positions. */
+function captionWrappers(callout: HTMLElement): HTMLElement[] {
 	const content = directChild(callout, "callout-content");
 	if (!content) return [];
 	const wrappers: HTMLElement[] = [];
@@ -171,9 +179,9 @@ export function unenhanceCallout(callout: HTMLElement): void {
 		for (const el of [...directChildren(callout, "gc-nav"), ...directChildren(callout, "gc-dots")]) {
 			el.remove();
 		}
-		for (const wrapper of ownedWrappers(callout)) {
-			for (const caption of directChildren(wrapper, "gc-caption")) caption.remove();
-			wrapper.replaceWith(...Array.from(wrapper.childNodes));
+		for (const wrapper of captionWrappers(callout)) {
+			const core = itemCore(wrapper);
+			if (core && itemKind(core)) wrapper.replaceWith(core);
 		}
 	} finally {
 		callout.removeClass(GALLERY_MARKER, "gc-no-title");
@@ -247,6 +255,10 @@ export function cleanupEnhancedGalleries(root: ParentNode = document): void {
 	}
 }
 
+export function isPlainPrimaryClick(evt: MouseEvent): boolean {
+	return evt.button === 0 && !evt.ctrlKey && !evt.metaKey && !evt.shiftKey && !evt.altKey;
+}
+
 /** Delegated handler for carousel prev/next buttons and paging dots. Registered on each
  *  window's document in the capture phase (see main.ts) rather than on the buttons
  *  themselves: Live Preview clones rendered callout DOM, and clones keep classes and
@@ -255,6 +267,7 @@ export function cleanupEnhancedGalleries(root: ParentNode = document): void {
  *  controls of the nearest owned callout count. Returns true when the click was a
  *  carousel control (callers stop further handling). */
 export function handleCarouselControlClick(evt: MouseEvent): boolean {
+	if (!isPlainPrimaryClick(evt)) return false;
 	const target = evt.target instanceof Element ? evt.target : null;
 	const btn = target?.closest<HTMLElement>(".gc-nav, .gc-dot") ?? null;
 	const callout = btn ? galleryCalloutOf(btn) : null;
@@ -354,10 +367,10 @@ class GalleryEnhancer extends MarkdownRenderChild {
 			const source = item.localName === "a" ? item.firstElementChild : item;
 			const caption = deriveCaption(source?.getAttribute("alt") ?? null, source?.getAttribute("src") ?? null);
 			if (!caption) continue;
-			const wrapper = createSpan({ cls: CAPTION_WRAPPER });
-			item.replaceWith(wrapper);
-			wrapper.appendChild(item);
+			const wrapper = createSpan({ cls: CAPTION_WRAPPER, attr: { "data-gc-owner": CAPTION_OWNER } });
 			wrapper.createSpan({ cls: "gc-caption", text: caption });
+			item.replaceWith(wrapper);
+			wrapper.prepend(item);
 		}
 	}
 

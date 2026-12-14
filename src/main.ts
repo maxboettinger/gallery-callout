@@ -25,6 +25,7 @@ import {
 	galleryCalloutOf,
 	galleryPostProcessor,
 	handleCarouselControlClick,
+	isPlainPrimaryClick,
 	ownedImages,
 	updateCarouselDots,
 } from "./enhance";
@@ -144,9 +145,7 @@ export default class GalleryCalloutPlugin extends Plugin {
 
 	private onDocumentClick(evt: MouseEvent): void {
 		if (handleCarouselControlClick(evt)) return;
-		if (!this.settings.lightbox) return;
-		// Modified and non-primary clicks keep their normal action.
-		if (evt.button !== 0 || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.altKey) return;
+		if (!this.settings.lightbox || !isPlainPrimaryClick(evt)) return;
 		const target = evt.target;
 		if (!(target instanceof HTMLImageElement) || target.closest(".gc-lightbox")) return;
 		const callout = galleryCalloutOf(target);
