@@ -2,8 +2,10 @@
 // document text and selection, these functions decide, and main.ts applies the result.
 //
 // The scanner is deliberately conservative. Anything it cannot place with certainty
-// (code, comments, HTML, frontmatter, link labels, malformed syntax) is not an eligible
-// embed, so uncertain input is never converted.
+// (code, comments, math, HTML, frontmatter, link labels and titles, malformed syntax) is
+// not an eligible embed, so uncertain input is never converted. Where block structure is
+// ambiguous, the document is read every plausible way and an embed counts only when every
+// reading finds it (see READINGS).
 
 /** Callout header plus one empty quoted line, ready for the first embed. */
 export function galleryScaffold(type: string): string {
@@ -63,6 +65,8 @@ function splitLines(doc: string): Line[] {
 
 const isBlank = (text: string): boolean => text.trim() === "";
 
+const LIST_MARKER = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: +|$)/;
+
 /** Quote depth and the rest of the line after list and quote markers. */
 function containerPrefix(text: string): { depth: number; rest: string } {
 	let depth = 0;
@@ -74,7 +78,7 @@ function containerPrefix(text: string): { depth: number; rest: string } {
 			rest = rest.slice(quote[0].length);
 			continue;
 		}
-		const list = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: +|$)/.exec(rest);
+		const list = LIST_MARKER.exec(rest);
 		if (list) {
 			rest = rest.slice(list[0].length);
 			continue;
@@ -107,9 +111,22 @@ function stripQuotes(text: string, depth: number): string | null {
 
 const isQuoteLine = (text: string): boolean => /^ {0,3}>/.test(text);
 
+/** One way to read block structure the scanner cannot settle on its own. */
+interface Reading {
+	/** A line starting with `<` opens an HTML block (else it may be an autolink or text). */
+	html: boolean;
+	/** An indented line right after a prose line continues it (else it is code). */
+	lazyIndent: boolean;
+}
+
+/** Every combination of the ambiguous choices. */
+const READINGS: Reading[] = [true, false].flatMap((html) =>
+	[false, true].map((lazyIndent) => ({ html, lazyIndent }))
+);
+
 /** Marks each line as prose (scanned for embeds) or not: fenced and indented code,
  *  frontmatter and HTML blocks are never scanned. An unclosed fence runs to EOF. */
-function proseLines(lines: Line[]): boolean[] {
+function proseLines(lines: Line[], reading: Reading): boolean[] {
 	const prose = lines.map(() => false);
 	let fence: { char: string; length: number; depth: number } | null = null;
 	let html = false;
@@ -143,8 +160,9 @@ function proseLines(lines: Line[]): boolean[] {
 			continue;
 		}
 		const content = stripQuotes(text, quoteDepth(text)) ?? text;
-		if (/^(?: {4}|\t| {0,3}\t)/.test(content)) continue; // Indented code, or unsure.
-		if (/^ {0,3}<[A-Za-z/!?]/.test(content)) {
+		const continues = reading.lazyIndent && prose[i - 1] === true;
+		if (/^(?: {4}|\t| {0,3}\t)/.test(content) && !continues) continue; // Indented code.
+		if (reading.html && /^ {0,3}<[A-Za-z/!?]/.test(content)) {
 			html = true;
 			continue;
 		}
@@ -167,10 +185,14 @@ function labelEnd(s: string, open: number): number {
 	return -1;
 }
 
-/** A `(destination "title")` starting at `open`, on one line. */
+const isSpace = (c: string | undefined): boolean =>
+	c === " " || c === "\t" || c === "\n" || c === "\r";
+
+/** A `(destination "title")` starting at `open`. Whitespace and the title may span lines
+ *  of the chunk, which holds no blank line. */
 function parseDestination(s: string, open: number): { end: number; destination: string } | null {
 	let j = open + 1;
-	while (s[j] === " " || s[j] === "\t") j++;
+	while (isSpace(s[j])) j++;
 	let destination: string;
 	if (s[j] === "<") {
 		const close = s.slice(j + 1).search(/[<>\n]/);
@@ -190,18 +212,17 @@ function parseDestination(s: string, open: number): { end: number; destination: 
 		if (depth > 0) return null;
 		destination = s.slice(start, j);
 	}
-	const spaced = s[j] === " " || s[j] === "\t";
-	while (s[j] === " " || s[j] === "\t") j++;
+	const spaced = isSpace(s[j]);
+	while (isSpace(s[j])) j++;
 	const quote = s[j];
 	if (spaced && (quote === '"' || quote === "'" || quote === "(")) {
 		const closer = quote === "(" ? ")" : quote;
 		for (j++; j < s.length && s[j] !== closer; j++) {
-			if (s[j] === "\n") return null;
 			if (s[j] === "\\") j++;
 		}
 		if (s[j] !== closer) return null;
 		j++;
-		while (s[j] === " " || s[j] === "\t") j++;
+		while (isSpace(s[j])) j++;
 	}
 	return s[j] === ")" ? { end: j + 1, destination } : null;
 }
@@ -221,16 +242,20 @@ function codeSpanEnd(s: string, from: number, length: number): number {
 	return -1;
 }
 
-/** Scans one paragraph-like chunk. Returns whether an Obsidian `%%` comment is still
- *  open at its end, which carries into the next chunk. */
-function scanChunk(s: string, base: number, inComment: boolean, out: EmbedSpan[]): boolean {
+/** Delimiters of Obsidian comments and math. Their regions cross blank lines, and an
+ *  unclosed one runs to EOF. */
+const REGION_DELIMITERS = ["%%", "$$"];
+
+/** Scans one paragraph-like chunk. Returns the `%%` or `$$` region still open at its
+ *  end, which carries into the next chunk, or null. */
+function scanChunk(s: string, base: number, region: string | null, out: EmbedSpan[]): string | null {
 	let i = 0;
 	while (i < s.length) {
-		if (inComment) {
-			const close = s.indexOf("%%", i);
-			if (close === -1) return true;
-			i = close + 2;
-			inComment = false;
+		if (region) {
+			const close = s.indexOf(region, i);
+			if (close === -1) return region;
+			i = close + region.length;
+			region = null;
 			continue;
 		}
 		const c = s[i];
@@ -241,8 +266,8 @@ function scanChunk(s: string, base: number, inComment: boolean, out: EmbedSpan[]
 			while (s[k] === "`") k++;
 			const end = codeSpanEnd(s, k, k - i);
 			i = end === -1 ? k : end;
-		} else if (s.startsWith("%%", i)) {
-			inComment = true;
+		} else if (REGION_DELIMITERS.some((d) => s.startsWith(d, i))) {
+			region = s.slice(i, i + 2);
 			i += 2;
 		} else if (s.startsWith("<!--", i)) {
 			const close = s.indexOf("-->", i + 4);
@@ -287,17 +312,16 @@ function scanChunk(s: string, base: number, inComment: boolean, out: EmbedSpan[]
 			i++;
 		}
 	}
-	return inComment;
+	return region;
 }
 
-function scanDocument(doc: string): { lines: Line[]; spans: EmbedSpan[] } {
-	const lines = splitLines(doc);
-	const prose = proseLines(lines);
+function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] {
+	const prose = proseLines(lines, reading);
 	const spans: EmbedSpan[] = [];
-	let inComment = false;
+	let region: string | null = null;
 	for (let i = 0; i < lines.length; ) {
 		if (!prose[i] || isBlank(lines[i]?.text ?? "")) {
-			// A comment stays open across blank lines; code lines are not scanned.
+			// A region stays open across blank lines; code lines are not scanned.
 			i++;
 			continue;
 		}
@@ -305,9 +329,19 @@ function scanDocument(doc: string): { lines: Line[]; spans: EmbedSpan[] } {
 		while (j + 1 < lines.length && prose[j + 1] && !isBlank(lines[j + 1]?.text ?? "")) j++;
 		const start = lines[i]?.start ?? 0;
 		const end = lines[j]?.end ?? start;
-		inComment = scanChunk(doc.slice(start, end), start, inComment, spans);
+		region = scanChunk(doc.slice(start, end), start, region, spans);
 		i = j + 1;
 	}
+	return spans;
+}
+
+/** All embeds of `doc`. A span is eligible only when every reading finds it eligible. */
+function scanDocument(doc: string): { lines: Line[]; spans: EmbedSpan[] } {
+	const lines = splitLines(doc);
+	const [spans = [], ...others] = READINGS.map((reading) => scanReading(doc, lines, reading));
+	const key = (span: EmbedSpan): string => `${span.start}:${span.end}`;
+	const agreed = others.map((list) => new Set(list.filter((s) => s.eligible).map(key)));
+	for (const span of spans) span.eligible &&= agreed.every((set) => set.has(key(span)));
 	return { lines, spans };
 }
 
@@ -381,7 +415,7 @@ function isWholeImageLines(
 	const consumedNewline = doc[to - 1] === "\n";
 	const atLineEnd = to === doc.length || doc.startsWith("\n", to) || doc.startsWith("\r\n", to);
 	if (!consumedNewline && !atLineEnd) return false;
-	for (const line of lines) {
+	for (const [n, line] of lines.entries()) {
 		if (line.start < from) continue;
 		if (line.start >= to) break;
 		if (line.end > to) return false; // Guard: never accept a partly selected line.
@@ -392,11 +426,24 @@ function isWholeImageLines(
 		}
 		const span = own[0];
 		if (own.length > 1 || !span) return false;
-		const before = doc.slice(line.start, span.start);
-		const after = doc.slice(span.end, line.end);
-		if (!isBlank(before) || !isBlank(after)) return false;
+		// Leading whitespace may nest the line in a list item; trailing whitespace is fine.
+		if (span.start !== line.start || !isBlank(doc.slice(span.end, line.end))) return false;
+		if (inListParagraph(lines, n)) return false;
 	}
 	return true;
+}
+
+/** True when line `n` may continue a list item: an earlier line of its paragraph, back to
+ *  the last blank line, is indented or starts with a list marker (after quote markers). */
+function inListParagraph(lines: Line[], n: number): boolean {
+	for (let k = n - 1; k >= 0; k--) {
+		const text = lines[k]?.text ?? "";
+		if (isBlank(text)) return false;
+		if (/^\s/.test(text) || LIST_MARKER.test(stripQuotes(text, quoteDepth(text)) ?? text)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /** A replacement of `[from, to)` in the document. */

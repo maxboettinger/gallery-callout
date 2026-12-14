@@ -20,6 +20,12 @@ function at(doc: string, line: number, ch: number): number {
 	return offset;
 }
 
+/** Offsets of the whole 0-based line `n`, without its line ending. */
+function lineRange(doc: string, n: number): [number, number] {
+	const text = doc.split("\n")[n]?.replace(/\r$/, "") ?? "";
+	return [at(doc, n, 0), at(doc, n, text.length)];
+}
+
 function convert(doc: string, from: number, to: number, type = "gallery"): string | null {
 	const edit = buildSelectionReplacement(doc, from, to, type);
 	return edit ? doc.slice(0, edit.from) + edit.text + doc.slice(edit.to) : null;
@@ -201,9 +207,11 @@ describe("classifySelection", () => {
 		expect(classifySelection(doc, at(doc, 1, 0), at(doc, 1, 10)).kind).toBe("images");
 	});
 
-	it("allows surrounding whitespace on an embed line", () => {
-		const doc = "  ![[a.png]]  \n";
+	it("allows trailing whitespace on an embed line, not leading", () => {
+		const doc = "![[a.png]]  \n";
 		expect(classifySelection(doc, 0, doc.length).kind).toBe("images");
+		const indented = "  ![[a.png]]\n";
+		expect(classifySelection(indented, 0, indented.length).kind).toBe("mixed");
 	});
 
 	it("requires the start at column zero and the end at a line boundary", () => {
@@ -288,6 +296,48 @@ describe("classifySelection", () => {
 	it("skips frontmatter and HTML blocks", () => {
 		expect(classifySelection("---\n![[a.png]]\n---", 4, 14).kind).toBe("none");
 		expect(classifySelection("<div>\n![[a.png]]\n</div>", 6, 16).kind).toBe("none");
+	});
+
+	it("does not let an HTML-like line hide a fence opener", () => {
+		const doc = "<https://x.test>\n~~~\n\n![[a.png]]\n~~~";
+		expect(classifySelection(doc, ...lineRange(doc, 3)).kind).toBe("none");
+		const separate = "<https://x.test>\n\n![[a.png]]";
+		expect(classifySelection(separate, ...lineRange(separate, 2)).kind).toBe("images");
+	});
+
+	it("keeps a code span open across an indented continuation line", () => {
+		const doc = "`start\n    continuation\n![[a.png]]\nend`";
+		expect(classifySelection(doc, ...lineRange(doc, 2)).kind).toBe("none");
+		const closed = "text\n    more\n\n![[a.png]]";
+		expect(classifySelection(closed, ...lineRange(closed, 3)).kind).toBe("images");
+	});
+
+	it("skips text inside a link title that spans lines", () => {
+		const doc = '[x](url "title\n![[a.png]]\nend")';
+		expect(classifySelection(doc, ...lineRange(doc, 1)).kind).toBe("none");
+		const closed = '[x](url "t\nu")\n\n![[a.png]]';
+		expect(classifySelection(closed, ...lineRange(closed, 3)).kind).toBe("images");
+	});
+
+	it("skips math blocks", () => {
+		const doc = "$$\n![[a.png]]\n$$";
+		expect(classifySelection(doc, ...lineRange(doc, 1)).kind).toBe("none");
+		expect(classifySelection("$$ x\n\n![[a.png]]", 6, 16).kind).toBe("none");
+		const closed = "$$\nx\n$$\n\n![[a.png]]";
+		expect(classifySelection(closed, ...lineRange(closed, 4)).kind).toBe("images");
+	});
+
+	it("offers only copy for an image line inside a list item", () => {
+		const nested = "- item\n  ![[a.png]]\n  continuation";
+		expect(classifySelection(nested, ...lineRange(nested, 1))).toEqual({
+			kind: "mixed",
+			embeds: ["![[a.png]]"],
+		});
+		expect(buildSelectionReplacement(nested, ...lineRange(nested, 1), "gallery")).toBeNull();
+		const lazy = "- item\n![[a.png]]";
+		expect(classifySelection(lazy, ...lineRange(lazy, 1)).kind).toBe("mixed");
+		const after = "- item\n\n![[a.png]]";
+		expect(classifySelection(after, ...lineRange(after, 2)).kind).toBe("images");
 	});
 });
 
