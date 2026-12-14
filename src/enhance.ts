@@ -4,9 +4,11 @@ import {
 	balancedPadding,
 	carouselControlsWanted,
 	carouselIndex,
+	carouselOffset,
 	deriveCaption,
 	GalleryNode,
 	isOwnedGalleryContent,
+	lightboxAlt,
 	parseGalleryMeta,
 } from "./options";
 import type { GallerySettings } from "./settings";
@@ -119,14 +121,25 @@ function itemCore(item: HTMLElement): HTMLElement | null {
  *  Linked and broken items stay layout items but never enter the viewer. */
 export function ownedImages(callout: HTMLElement): HTMLImageElement[] {
 	const items = callout.hasClass(GALLERY_MARKER) ? ownedItems(callout) : null;
+	return imagesIn(items ?? []).filter((img) => img.getAttribute("data-gc-focusable") === OWNER);
+}
+
+function imagesIn(items: HTMLElement[]): HTMLImageElement[] {
 	const images: HTMLImageElement[] = [];
-	for (const item of items ?? []) {
+	for (const item of items) {
 		const core = itemCore(item);
 		if (!core || core.localName === "a") continue;
 		const img = core.localName === "img" ? core : core.querySelector(":scope > img");
-		if (img?.instanceOf(HTMLImageElement) && img.complete && img.naturalWidth > 0) images.push(img);
+		if (img?.instanceOf(HTMLImageElement) && !img.closest("a") && img.complete && img.naturalWidth > 0) {
+			images.push(img);
+		}
 	}
 	return images;
+}
+
+export function viewerCaption(img: HTMLImageElement): string {
+	const src = img.closest(".internal-embed")?.getAttribute("src") ?? img.getAttribute("src");
+	return deriveCaption(img.getAttribute("alt"), src);
 }
 
 /** Candidate wrappers in direct item positions. */
@@ -270,9 +283,59 @@ function removeControls(callout: HTMLElement): void {
 	for (const el of [...controls(callout, "gc-nav"), ...controls(callout, "gc-dots")]) el.remove();
 }
 
+function setOwnedAttribute(el: HTMLElement, name: string, value: string): void {
+	rememberAttribute(el, name);
+	if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+// Each managed button has a saved tabindex, including on Live Preview clones.
+function restoreButtons(callout: HTMLElement, keep = new Set<HTMLElement>()): void {
+	const buttons = callout.querySelectorAll<HTMLElement>(`[${ORIGINAL}tabindex]`);
+	for (const el of Array.from(buttons)) {
+		if (keep.has(el) || el.closest(".callout") !== callout) continue;
+		for (const name of ["tabindex", "role", "aria-label", "aria-expanded", "data-gc-focusable"]) {
+			restoreAttribute(el, name);
+		}
+	}
+}
+
+function foldTarget(title: HTMLElement): HTMLElement | null {
+	const fold = directChild(title, "callout-fold");
+	if (!fold || title.matches("button, [role=button], a")) return null;
+	if (fold.hasAttribute(ORIGINAL + "aria-expanded")) return fold;
+	return fold.matches("button, [role=button], a") ? null : fold;
+}
+
+function syncExpanded(callout: HTMLElement, fold: HTMLElement): void {
+	setOwnedAttribute(fold, "aria-expanded", String(!callout.hasClass("is-collapsed")));
+}
+
+function syncButtons(callout: HTMLElement, images: HTMLImageElement[], title: HTMLElement | null): void {
+	const fold = title && foldTarget(title);
+	const keep = new Set<HTMLElement>(images);
+	if (fold) keep.add(fold);
+	restoreButtons(callout, keep);
+	if (fold && title) {
+		setOwnedAttribute(fold, "tabindex", "0");
+		setOwnedAttribute(fold, "role", "button");
+		if (!fold.hasAttribute("aria-labelledby") && !fold.getAttribute("aria-label")?.trim()) {
+			setOwnedAttribute(fold, "aria-label", title.textContent?.trim() || "Toggle gallery");
+		}
+		syncExpanded(callout, fold);
+	}
+	images.forEach((img, index) => {
+		const description = lightboxAlt(viewerCaption(img), index, images.length);
+		setOwnedAttribute(img, "data-gc-focusable", OWNER);
+		setOwnedAttribute(img, "tabindex", "0");
+		setOwnedAttribute(img, "role", "button");
+		setOwnedAttribute(img, "aria-label", `Open image viewer: ${description}`);
+	});
+}
+
 export function unenhanceCallout(callout: HTMLElement): void {
 	if (!callout.hasAttribute(ORIGINAL + "class")) return;
 	try {
+		restoreButtons(callout);
 		removeControls(callout);
 		for (const wrapper of captionWrappers(callout)) {
 			const core = itemCore(wrapper);
@@ -353,8 +416,47 @@ export function cleanupEnhancedGalleries(root: ParentNode = document): void {
 	}
 }
 
-export function isPlainPrimaryClick(evt: MouseEvent): boolean {
-	return evt.button === 0 && !evt.ctrlKey && !evt.metaKey && !evt.shiftKey && !evt.altKey;
+export function eventElement(evt: Event): Element | null {
+	const target = evt.target as Node | null;
+	return target?.instanceOf?.(Element) && target.isConnected ? target : null;
+}
+
+/** Leave native pointer toggling to Obsidian. Read the resulting state after its
+ *  title handler runs, including clicks on the title text and the fold icon. */
+export function trackFoldClick(target: Element): void {
+	const title = target.closest<HTMLElement>(".callout-title");
+	const callout = title && galleryCalloutOf(title);
+	if (!title || !callout || title.parentElement !== callout) return;
+	const fold = directChild(title, "callout-fold");
+	if (!fold?.hasAttribute(ORIGINAL + "aria-expanded")) return;
+	callout.win.requestAnimationFrame(() => {
+		if (fold.isConnected && fold.hasAttribute(ORIGINAL + "aria-expanded") && galleryCalloutOf(fold) === callout) {
+			syncExpanded(callout, fold);
+		}
+	});
+}
+
+export function isOwnedFold(target: Element, callout: HTMLElement): target is HTMLElement {
+	const title = directChild(callout, "callout-title");
+	return !!title && target === directChild(title, "callout-fold") && target.hasAttribute(ORIGINAL + "aria-expanded");
+}
+
+function carouselPosition(content: HTMLElement, count: number) {
+	const style = content.win.getComputedStyle(content);
+	// Each slide occupies the content box. clientWidth also includes theme padding.
+	const slide = content.querySelector(".gc-item, .internal-embed, a, img");
+	const width = slide?.getBoundingClientRect().width || content.clientWidth;
+	const gap = parseFloat(style.columnGap);
+	const index = Math.min(count - 1, carouselIndex(content.scrollLeft, width, gap));
+	return { index, width, gap, rtl: style.direction === "rtl" };
+}
+
+function markCurrentDot(dots: HTMLElement[], index: number): void {
+	dots.forEach((dot, i) => {
+		dot.toggleClass("gc-active", i === index);
+		if (i !== index) dot.removeAttribute("aria-current");
+		else if (dot.getAttribute("aria-current") !== "true") dot.setAttribute("aria-current", "true");
+	});
 }
 
 /** Delegated handler for carousel prev/next buttons and paging dots. Registered on each
@@ -364,29 +466,29 @@ export function isPlainPrimaryClick(evt: MouseEvent): boolean {
  *  copy. Delegation checks classes and ownership attributes. Only the direct
  *  controls of the nearest owned callout count. Returns true when the click was a
  *  carousel control (callers stop further handling). */
-export function handleCarouselControlClick(evt: MouseEvent): boolean {
-	if (!isPlainPrimaryClick(evt)) return false;
-	const target = evt.target instanceof Element ? evt.target : null;
-	const btn = target?.closest<HTMLElement>(".gc-nav, .gc-dot") ?? null;
+export function handleCarouselControlClick(evt: MouseEvent, target: Element): boolean {
+	const btn = target.closest<HTMLElement>(".gc-nav, .gc-dot");
 	const callout = btn ? galleryCalloutOf(btn) : null;
 	const content = callout ? directChild(callout, "callout-content") : null;
 	if (!btn || !callout || !content) return false;
 	const dots = ownedDots(callout);
-	if (!dots.includes(btn) && !controls(callout, "gc-nav").includes(btn)) return false;
+	if (!dots.length || (!dots.includes(btn) && !controls(callout, "gc-nav").includes(btn))) return false;
 	evt.preventDefault();
 	evt.stopPropagation();
+	const position = carouselPosition(content, dots.length);
 	const index = btn.hasClass("gc-dot")
 		? dots.indexOf(btn)
-		: carouselIndex(content.scrollLeft, content.clientWidth) + (btn.hasClass("gc-prev") ? -1 : 1);
-	const clamped = Math.min(Math.max(index, 0), Math.max(dots.length - 1, 0));
+		: position.index + (btn.hasClass("gc-prev") ? -1 : 1);
+	const clamped = Math.min(Math.max(index, 0), dots.length - 1);
 	// Instant (non-smooth) scroll: Chromium cancels smooth programmatic scrolling on
 	// scroll-snap-type: mandatory containers (the position never changes), so smooth
 	// paging here silently did nothing. The instant jump lands near the target and the
 	// mandatory snap settles it on the exact item. Dots are updated synchronously too —
 	// scroll events for programmatic jumps aren't reliably observable, and the target
 	// index is already known here anyway.
-	content.scrollTo({ left: clamped * content.clientWidth });
-	dots.forEach((dot, i) => dot.toggleClass("gc-active", i === clamped));
+	const left = carouselOffset(clamped, position.width, position.gap, position.rtl);
+	content.scrollTo({ left, behavior: "instant" });
+	markCurrentDot(dots, clamped);
 	return true;
 }
 
@@ -395,14 +497,13 @@ export function handleCarouselControlClick(evt: MouseEvent): boolean {
  *  so the document-level listener must be registered with capture: true. Only the
  *  direct content of an owned callout counts. */
 export function updateCarouselDots(evt: Event): void {
-	const content = evt.target;
-	if (!(content instanceof HTMLElement) || !content.hasClass("callout-content")) return;
+	const content = eventElement(evt);
+	if (!content?.instanceOf(HTMLElement) || !content.hasClass("callout-content")) return;
 	const callout = content.parentElement;
 	if (!callout?.hasClass(GALLERY_MARKER)) return;
 	const dots = ownedDots(callout);
 	if (dots.length === 0) return;
-	const active = carouselIndex(content.scrollLeft, content.clientWidth);
-	dots.forEach((dot, i) => dot.toggleClass("gc-active", i === active));
+	markCurrentDot(dots, carouselPosition(content, dots.length).index);
 }
 
 /** Shared by render children, visible clones, settings changes and late image events. */
@@ -425,6 +526,8 @@ export function syncCalloutState(callout: HTMLElement, settings: GallerySettings
 		!meta.title && !foldable && inner?.textContent?.trim() === generatedTitle(type)
 	);
 
+	const images = settings.lightbox && callout.ownerDocument === document ? imagesIn(items) : [];
+	syncButtons(callout, images, foldable ? title : null);
 	for (const item of items) syncCaption(item);
 	const wanted = carouselControlsWanted(meta.mode ?? settings.defaultMode, items.length);
 	if (!wanted) removeControls(callout);
@@ -449,10 +552,12 @@ function syncCaption(item: HTMLElement): void {
 		return;
 	}
 	if (!caption) return;
-	const wrapper = createSpan({ cls: CAPTION_WRAPPER, attr: { "data-gc-owner": OWNER } });
-	wrapper.createSpan({ cls: "gc-caption", text: caption });
+	// Older pop-outs can lose the item when a main-window wrapper prepends it.
+	const win = item.ownerDocument.defaultView ?? window;
+	const wrapper = win.createSpan({ cls: CAPTION_WRAPPER, attr: { "data-gc-owner": OWNER } });
+	const label = wrapper.createSpan({ cls: "gc-caption", text: caption });
 	item.replaceWith(wrapper);
-	wrapper.prepend(item);
+	wrapper.insertBefore(item, label);
 }
 
 function buildCarouselControls(callout: HTMLElement, count: number): void {
@@ -469,12 +574,12 @@ function buildCarouselControls(callout: HTMLElement, count: number): void {
 
 	const dots = callout.createDiv({ cls: "gc-dots", attr: { "data-gc-owner": OWNER } });
 	const content = directChild(callout, "callout-content");
-	const active = content ? Math.min(count - 1, carouselIndex(content.scrollLeft, content.clientWidth)) : 0;
+	const active = content ? carouselPosition(content, count).index : 0;
 	for (let i = 0; i < count; i++) {
-		const dot = dots.createEl("button", {
+		dots.createEl("button", {
 			cls: "gc-dot",
 			attr: { "aria-label": `Go to image ${i + 1}` },
 		});
-		dot.toggleClass("gc-active", i === active);
 	}
+	markCurrentDot(ownedDots(callout), active);
 }

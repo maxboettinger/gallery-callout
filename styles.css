@@ -202,16 +202,29 @@
    applySettingsToBody) — advertising a click that does nothing would mislead.
    Hover lift is gated behind (hover: hover) to avoid sticky states on touch;
    no transforms, since masonry/carousel item boxes clip via overflow:hidden. */
-body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img:not(a img) {
+body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img[data-gc-focusable]:not(a img) {
 	cursor: zoom-in;
 }
 @media (hover: hover) {
-	body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img:not(a img) {
+	body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img[data-gc-focusable]:not(a img) {
 		transition: filter 150ms ease;
 	}
-	body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img:not(a img):hover {
+	body.gc-lightbox-enabled .callout.gc-gallery > .callout-content img[data-gc-focusable]:not(a img):hover {
 		filter: brightness(1.08);
 	}
+}
+
+.callout.gc-gallery > .callout-content img[data-gc-focusable]:focus-visible,
+.callout.gc-gallery > .callout-title > .callout-fold:focus-visible,
+.callout.gc-gallery > .gc-nav:focus-visible,
+.callout.gc-gallery > .gc-dots > .gc-dot:focus-visible,
+.gc-lightbox .gc-lightbox-btn:focus-visible {
+	outline: var(--size-2-1) solid var(--interactive-accent);
+	outline-offset: var(--size-2-1);
+}
+/* Keep the ring visible inside embeds that clip their contents. */
+.callout.gc-gallery > .callout-content img[data-gc-focusable]:focus-visible {
+	outline-offset: calc(-1 * var(--size-2-2));
 }
 
 /* ===== Broken local embeds ===== */

@@ -100,9 +100,25 @@ describe("owned-path scoping", () => {
 		}
 	});
 
-	it("keeps the zoom cursor off linked images", () => {
-		const cursor = css.match(/([^{}]+)\{\s*cursor: zoom-in;/);
-		expect(cursor?.[1]).toMatch(/img:not\(a img\)/);
+	it("reserves zoom and hover effects for enabled, unlinked viewer openers", () => {
+		for (const effect of [/cursor:\s*zoom-in/, /filter:\s*brightness/]) {
+			for (const selector of only(effect).selectors) {
+				expect(selector).toContain("body.gc-lightbox-enabled");
+				expect(selector).toMatch(/img\[data-gc-focusable\]:not\(a img\)/);
+			}
+		}
+	});
+
+	it("outlines keyboard focus on openers, folds, carousel controls and dialog buttons", () => {
+		const outlines = rulesWith(/outline:\s*[^;]*\bsolid\b/).flatMap((rule) => rule.selectors);
+		for (const target of ["img[data-gc-focusable]", ".callout-fold", ".gc-nav", ".gc-dot", ".gc-lightbox-btn"]) {
+			expect(outlines.some((s) => s.includes(target) && s.endsWith(":focus-visible")), target).toBe(true);
+		}
+	});
+
+	it("draws the opener outline inside the clipped image", () => {
+		const inset = rulesWith(/outline-offset:\s*(?:-|calc\(-)/, /img\[data-gc-focusable\]:focus-visible/);
+		expect(inset).toHaveLength(1);
 	});
 
 	it("treats linked items as layout items in every mode", () => {
@@ -478,7 +494,11 @@ describe("titles and folds", () => {
 		for (const tokens of subsets(["plain", "title"])) {
 			expect(applies(icon, titled(tokens, ["is-collapsible"]))).toBe(tokens.includes("plain"));
 		}
-		expect(gallery.filter((s) => s.includes("callout-fold"))).toEqual([]);
+		for (const rule of rulesWith(/./, /\.callout-fold/)) {
+			for (const declaration of rule.body.split(";").map((d) => d.trim()).filter(Boolean)) {
+				expect(declaration).toMatch(/^outline(?:-offset)?:/);
+			}
+		}
 	});
 
 	it("hides carousel controls, and so their focus stops, while the callout is collapsed", () => {

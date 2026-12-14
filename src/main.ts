@@ -16,18 +16,22 @@ import {
 	GallerySettings,
 	GallerySettingTab,
 } from "./settings";
-import { DEFAULT_CALLOUT_TYPE, deriveCaption, normalizeCalloutType } from "./options";
+import { DEFAULT_CALLOUT_TYPE, normalizeCalloutType } from "./options";
 import { Lightbox } from "./lightbox";
 import {
 	applyGalleryPadState,
 	cleanupEnhancedGalleries,
 	clearGalleryPadState,
+	eventElement,
 	galleryCalloutOf,
 	GalleryRegistry,
 	handleCarouselControlClick,
-	isPlainPrimaryClick,
+	isActiveTypeCallout,
+	isOwnedFold,
 	ownedImages,
+	trackFoldClick,
 	updateCarouselDots,
+	viewerCaption,
 } from "./enhance";
 
 export default class GalleryCalloutPlugin extends Plugin {
@@ -134,7 +138,7 @@ export default class GalleryCalloutPlugin extends Plugin {
 	}
 
 	private refreshDocument(doc: Document): void {
-		applySettingsToBody(this.settings, doc.body);
+		applySettingsToBody({ ...this.settings, lightbox: this.settings.lightbox && doc === document }, doc.body);
 		applyGalleryPadState(this.settings.calloutType, doc);
 		this.galleries.refreshDocument(doc, this.settings);
 	}
@@ -151,18 +155,16 @@ export default class GalleryCalloutPlugin extends Plugin {
 			clearGalleryPadState(doc);
 			clearBodyState(doc.body);
 		});
-		// Capture clicks before Obsidian's native viewer. Only the main window hosts ours.
-		handlers.registerDomEvent(doc, "click", (evt) => {
-			if (doc === document) this.onDocumentClick(evt);
-			else handleCarouselControlClick(evt);
-		}, true);
+		// Live Preview clones carry attributes but no listeners.
+		handlers.registerDomEvent(doc, "click", (evt) => this.onActivation(evt), true);
+		handlers.registerDomEvent(doc, "keydown", (evt) => this.onActivation(evt), true);
 		for (const event of ["scroll", "scrollend"] as const) {
 			handlers.registerDomEvent(doc, event, updateCarouselDots, true);
 		}
 		for (const event of ["load", "error"] as const) {
 			handlers.registerDomEvent(doc, event, (evt) => {
-				const target = evt.target;
-				if (!doc.defaultView || !(target instanceof doc.defaultView.HTMLImageElement)) return;
+				const target = eventElement(evt);
+				if (!target?.instanceOf(HTMLImageElement)) return;
 				const callout = target.closest<HTMLElement>(".callout");
 				if (callout) this.galleries.sync(callout, this.settings);
 			}, true);
@@ -170,24 +172,35 @@ export default class GalleryCalloutPlugin extends Plugin {
 		this.refreshDocument(doc);
 	}
 
-	private onDocumentClick(evt: MouseEvent): void {
-		if (handleCarouselControlClick(evt)) return;
-		if (!this.settings.lightbox || !isPlainPrimaryClick(evt)) return;
-		const target = evt.target;
-		if (!(target instanceof HTMLImageElement) || target.closest(".gc-lightbox")) return;
+	private onActivation(evt: MouseEvent | KeyboardEvent): void {
+		if ("key" in evt && (evt.isComposing || (evt.key !== "Enter" && evt.key !== " "))) return;
+		const target = eventElement(evt);
+		if (!target) return;
+		if ("button" in evt) trackFoldClick(target);
+		if (evt.defaultPrevented || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.altKey || target.closest("a")) return;
+		if ("button" in evt && (evt.button !== 0 || handleCarouselControlClick(evt, target))) return;
+
 		const callout = galleryCalloutOf(target);
-		if (!callout) return;
+		if (!callout || !isActiveTypeCallout(callout, this.settings.calloutType)) return;
+		if ("key" in evt && isOwnedFold(target, callout)) {
+			evt.preventDefault();
+			evt.stopPropagation();
+			if (!evt.repeat) target.click();
+			return;
+		}
+		if (!this.settings.lightbox || target.ownerDocument !== document || !target.instanceOf(HTMLImageElement)) return;
 		// Linked, broken and unloaded images are not in the list and keep their native click.
 		const imgs = ownedImages(callout);
 		const index = imgs.indexOf(target);
 		if (index < 0) return;
 		evt.preventDefault();
 		evt.stopPropagation();
+		if ("key" in evt && evt.repeat) return;
 		const images = imgs.map((img) => ({
 			src: img.currentSrc || img.src,
-			caption: deriveCaption(img.getAttribute("alt"), sourcePathOf(img)),
+			caption: viewerCaption(img),
 		}));
-		this.lightbox.open(images, index);
+		this.lightbox.open(images, index, target);
 	}
 }
 
@@ -249,9 +262,4 @@ async function copyToClipboard(text: string): Promise<void> {
 	} catch {
 		new Notice("Could not copy the gallery to the clipboard.");
 	}
-}
-
-function sourcePathOf(img: HTMLImageElement): string | null {
-	const embed = img.closest(".internal-embed");
-	return embed?.getAttribute("src") ?? img.getAttribute("src");
 }
