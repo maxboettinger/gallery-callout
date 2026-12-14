@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1200" viewBox="0 0 400 1200">
+  <rect width="400" height="1200" fill="#d9ead3"/>
+  <rect width="400" height="20" fill="#d62728"/>
+  <rect x="380" width="20" height="1200" fill="#2ca02c"/>
+  <rect y="1180" width="400" height="20" fill="#1f77b4"/>
+  <rect width="20" height="1200" fill="#ff7f0e"/>
+  <path d="M0 0H60L0 60Z M400 0V60L340 0Z M400 1200H340L400 1140Z M0 1200V1140L60 1200Z" fill="#000"/>
+  <g font-family="sans-serif" font-size="50" fill="#000" text-anchor="middle" dominant-baseline="middle">
+    <text x="200" y="70">TOP</text>
+    <text x="200" y="1130">BOTTOM</text>
+    <text x="45" y="600">L</text>
+    <text x="355" y="600">R</text>
+    <text x="200" y="600">23</text>
+  </g>
+</svg>
