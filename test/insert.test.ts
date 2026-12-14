@@ -335,9 +335,15 @@ describe("classifySelection", () => {
 		"[draft `<!-- ]`\n![[a.png]]\nend](link)",
 		"[draft\n> text <!--\n> notes]\n> ![[a.png]]\n> -->",
 		"> [draft\n> <!--\n> notes]\n> ![[a.png]]\n> -->",
+		"> [draft\n> <!-- ] -->\n> ![[a.png]]\n> end](link)",
+		"> [draft\n> <!--\nnotes]\n~~~\n-->\n![[a.png]]\n~~~",
 		"> text <!--\n![[a.png]]\n-->",
 		"> > text <!--\n> ![[a.png]]\n> -->",
 		"> `draft\n![[a.png]]\nnotes`",
+		"> `draft\r\n> 2)\r\n![[a.png]]\r\nnotes`\r\n",
+		...["2.", "  3)  ", "1.", "+", "*", "2. # notes", "0) ---", "2. > notes"].map(
+			(marker) => "`draft\n![[a.png]]\n" + marker + "\nend`\n"
+		),
 		"\\``draft\n![[a.png]]\nnotes`",
 		"> [draft\n![[a.png]]\nnotes](link)",
 		"> <!--\n>\n> ~~~\n> ![[a.png]]\n> -->",
@@ -381,6 +387,14 @@ describe("classifySelection", () => {
 		const doc = "`draft\n2. notes\n![[a.png]]\nend`\n![[b.png]]";
 		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
 	});
+
+	it.each(["", ">", "# notes", "-", "* * *", "1. # notes", "- > notes", "~~~\n~~~", "> 2. # notes"])(
+		"ends inline code at a real block boundary %j",
+		(boundary) => {
+			const doc = "`draft\n![[a.png]]\n" + boundary + "\nend`";
+			expect(classifySelection(doc, ...lineRange(doc, 1)).kind).toBe("images");
+		}
+	);
 
 	it("copies only visible images around comments that span paragraphs", () => {
 		const doc = [
@@ -431,6 +445,14 @@ describe("classifySelection", () => {
 		const doc = "[draft ".repeat(128) + "<!-- notes]\n![[hidden.png]]";
 		const { text, counts } = countedText(doc);
 		expect(extractImageEmbeds(text)).toEqual([]);
+		expect(counts.reads + counts.searched).toBeLessThan(32 * doc.length);
+	});
+
+	it.each(["", "-->\n"])("bounds quoted label searches with a final closer of %j", (closer) => {
+		const labels = "> [draft\n> <!--\nnotes]\n".repeat(128);
+		const doc = labels + closer + "text ".repeat(256) + "\n![[b.png]]";
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual(["![[b.png]]"]);
 		expect(counts.reads + counts.searched).toBeLessThan(32 * doc.length);
 	});
 

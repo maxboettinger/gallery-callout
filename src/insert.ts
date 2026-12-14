@@ -62,7 +62,7 @@ function splitLines(doc: string): Line[] {
 
 const isBlank = (text: string): boolean => text.trim() === "";
 
-const LIST_MARKER = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: +|$)/;
+const LIST_MARKER = /^ {0,3}(?:[-+*]|(\d{1,9})[.)])(?: +|$)/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const DIVIDER = /^ {0,3}(?:(?:=+|-+)[ \t]*|(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 
@@ -134,32 +134,42 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 
 	// Only the inline scanner can tell whether a line-leading <!-- is literal
 	// code. Once accepted, a block comment cannot take lazy continuation lines.
-	function blockEnd(offset: number, before: number): number | null {
+	function blockEnd(offset: number, before: number, inLabel: boolean): number | null {
 		const block = commentBlocks.get(offset);
 		if (!block) return null;
 		for (let n = block.line; n < before; n++) {
 			const line = lines[n];
 			if (!line) break;
 			if (n > block.line && stripQuotes(line.text, block.depth) === null) {
+				// A label cannot use a closer outside the comment's quote.
+				if (inLabel) return -1;
 				paragraphDepth = quoteDepth(line.text);
 				return line.start;
 			}
 			const close = line.text.indexOf("-->", n === block.line ? offset + 4 - line.start : 0);
 			if (close !== -1) {
-				// The next paragraph can begin on the closing line itself.
-				const next = isBlank(line.text.slice(close + 3)) ? lines[n + 1] : line;
-				paragraphDepth = quoteDepth(next?.text ?? "");
+				if (!inLabel) {
+					// The next paragraph can begin on the closing line itself.
+					const next = isBlank(line.text.slice(close + 3)) ? lines[n + 1] : line;
+					paragraphDepth = quoteDepth(next?.text ?? "");
+				}
 				return line.start + close + 3;
 			}
 		}
-		paragraphDepth = block.depth;
+		if (!inLabel) paragraphDepth = block.depth;
 		return -1;
 	}
 
 	function flush(before: number): void {
 		if (start === null) return;
-		const end = lines[before - 1]?.end ?? start;
-		region = scanChunk(doc.slice(start, end), start, region, spans, (offset) => blockEnd(offset, before));
+		const base = start;
+		const chunk = doc.slice(base, lines[before - 1]?.end ?? base);
+		region = scanChunk(chunk, base, region, spans, (open, inLabel) => {
+			const end = blockEnd(base + open, before, inLabel);
+			if (end !== null) return end === -1 ? -1 : end - base;
+			const close = chunk.indexOf("-->", open + 4);
+			return close === -1 ? -1 : close + 3;
+		});
 		commentBlocks.clear();
 		start = null;
 	}
@@ -187,20 +197,26 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 			if (isBlank(text)) html = false;
 			continue;
 		}
-		const { depth, rest } = containerPrefix(text);
+		const quotes = quoteDepth(text);
+		const content = stripQuotes(text, quotes) ?? text;
+		const continues = reading.lazyIndent && start !== null;
+		const marker = LIST_MARKER.exec(content);
+		// Empty items and ordered markers other than 1 cannot interrupt prose.
+		// Keep the marker when testing for blank lines, headings and other blocks.
+		const literalMarker = continues && quotes <= paragraphDepth && marker &&
+			((marker[1] !== undefined && Number(marker[1]) !== 1) || isBlank(content.slice(marker[0].length)));
+		const { depth, rest } = literalMarker ? { depth: quotes, rest: content } : containerPrefix(text);
 		const blank = isBlank(rest);
 		const heading = HEADING.test(rest);
 		const divider = DIVIDER.test(rest);
 		const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rest);
 		const run = open?.[1];
 		const opensFence = run && !(run[0] === "`" && (open?.[2] ?? "").includes("`"));
-		const content = stripQuotes(text, quoteDepth(text)) ?? text;
-		const continues = reading.lazyIndent && start !== null;
 		const indented = /^(?: {4}|\t| {0,3}\t)/.test(content) && !continues;
 		const opensHtml = reading.html && /^ {0,3}(?!<!--)<[A-Za-z/!?]/.test(content);
 		// A deeper quote starts a block. Fewer markers can still be lazy continuation
 		// lines of the same paragraph, including its code spans and link labels.
-		const list = LIST_MARKER.test(content) && !reading.lazyIndent;
+		const list = marker && !reading.lazyIndent;
 		const startsBlock = opensFence || indented || opensHtml;
 		if (blank || heading || divider || startsBlock || depth > paragraphDepth || list) {
 			flush(i);
@@ -237,13 +253,17 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 
+/** Chunk-relative end, or -1. Label lookahead leaves paragraph state untouched. */
+type CommentEnd = (open: number, inLabel: boolean) => number;
+
 /** Brackets in comments or code cannot close a label. Remember nested matches
  *  and misses so a run of unmatched brackets scans the chunk only once. */
 function labelEnd(
 	s: string,
 	open: number,
 	ends: Map<number, number>,
-	code: Map<number, number>
+	code: Map<number, number>,
+	commentEnd: CommentEnd
 ): number {
 	const known = ends.get(open);
 	if (known !== undefined) return known;
@@ -253,9 +273,9 @@ function labelEnd(
 		if (c === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) j++;
 		else if (c === "`") j = (code.get(j) ?? j + 1) - 1;
 		else if (s.startsWith("<!--", j)) {
-			const close = s.indexOf("-->", j + 4);
-			if (close === -1) break;
-			j = close + 2;
+			const end = commentEnd(j, true);
+			if (end === -1) break;
+			j = end - 1;
 		} else if (c === "[") stack.push(j);
 		else if (c === "]") {
 			const start = stack.pop();
@@ -351,7 +371,7 @@ function scanChunk(
 	base: number,
 	region: string | null,
 	out: EmbedSpan[],
-	blockEnd: (offset: number) => number | null
+	commentEnd: CommentEnd
 ): string | null {
 	const failedTitles = new Map<string, number>();
 	const labels = new Map<number, number>();
@@ -374,14 +394,9 @@ function scanChunk(
 			region = s.slice(i, i + 2);
 			i += 2;
 		} else if (s.startsWith("<!--", i)) {
-			const end = blockEnd(base + i);
+			const end = commentEnd(i, false);
 			if (end === -1) return "-->";
-			if (end !== null) {
-				i = end - base;
-				continue;
-			}
-			region = "-->";
-			i += 4;
+			i = end;
 		} else if (s.startsWith("![", i)) {
 			const wiki = /^!\[\[([^\][\n]*)\]\]/.exec(s.slice(i));
 			if (wiki) {
@@ -391,7 +406,7 @@ function scanChunk(
 				i = end;
 				continue;
 			}
-			const label = labelEnd(s, i + 1, labels, code);
+			const label = labelEnd(s, i + 1, labels, code, commentEnd);
 			if (label === -1) {
 				i++;
 				continue;
@@ -410,7 +425,7 @@ function scanChunk(
 			}
 		} else if (c === "[") {
 			// Link labels (and wiki links) enclose whatever is inside them.
-			const label = labelEnd(s, i, labels, code);
+			const label = labelEnd(s, i, labels, code, commentEnd);
 			if (label === -1) {
 				i++;
 				continue;
