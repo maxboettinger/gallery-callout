@@ -11,10 +11,6 @@ export default [
 		},
 	},
 	{
-		files: ["test/**/*.ts"],
-		rules: { "obsidianmd/no-nodejs-modules": "off" },
-	},
-	{
 		// Permit the inline exception for the theme padding measurement probe.
 		files: ["src/enhance.ts"],
 		rules: {
