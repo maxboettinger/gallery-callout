@@ -322,6 +322,13 @@ describe("classifySelection", () => {
 
 	it.each([
 		"10. ~~~\n    x\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"- ~~~\n\tcode\n  ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"1. ```\r\n \tcode\r\n   ```\r\n\r\n```\r\n![[a.png]]\r\n```",
+		"10. ~~~\n\tcode\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"- ~~~\n\t  ~~~\n  ![[a.png]]\n  ~~~\n",
+		"- item\n\t~~~\n  ![[a.png]]\n  ~~~\n",
+		"- > ~~~\n\t> code\n  > ![[a.png]]\n  > ~~~\n",
+		"> 1. ~~~\n> \t~~~\n>    ![[a.png]]\n>    ~~~\n",
 		"- item\n  ~~~\n  x\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
 		"1. item\n\n   ~~~\n   x\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
 		"> - item\n>   ~~~\n>   ![[a.png]]\n>     ~~~\n\n",
@@ -336,6 +343,11 @@ describe("classifySelection", () => {
 		'<PRE class="demo">\r\n\r\n</style>\r\n\r\n![[a.png]]\r\n</Pre>',
 		"<pre>\n\n~~~\n![[a.png]]\n</pre>",
 		"[x]:\n<div>\n![[a.png]]\n</div>\n",
+		'[x]:\n<div>\n"test"\n![[a.png]]\n</div>\n',
+		"[x]:\n<div >\n'test'\n![[a.png]]\n</div>\n",
+		"[x]:\r\n<SPAN>\r\n(test)\r\n![[a.png]]\r\n</SPAN>\r\n",
+		"[x]: `example code\n![[a.png]]\nend`\n",
+		"[x]:\r\n``example\tcode\r\n![[a.png]]\r\nend``\r\n",
 		'[x]: url "t\n![[a.png]]\nend"\n\n[x]',
 		"[x]: url 't\n![[a.png]]\nend'",
 		"[x]: url (t\\)\n![[a.png]]\nend)",
@@ -390,8 +402,10 @@ describe("classifySelection", () => {
 			kind: "mixed",
 			embeds: ["![[b.png]]"],
 		});
+		expect(convert(mixed, 0, mixed.length)).toBeNull();
 		expect(extractImageEmbeds(mixed)).toEqual(["![[b.png]]"]);
 		expect(classifySelection(mixed, doc.length + 1, mixed.length).kind).toBe("images");
+		expect(convert(mixed, doc.length + 1, mixed.length)).not.toBeNull();
 	});
 
 	it.each(["> <!--", "> text\n> <!--", "> > <!--\n> > text", "> text <!--\n", "> text <!--\n>"])(
@@ -516,9 +530,28 @@ describe("classifySelection", () => {
 		expect(counts.trims).toBeLessThan(16 * doc.length);
 	});
 
+	it.each(["- ~~~\n\t~~~\n  ", "- ~~~\n  \t~~~\n  ", "> - ~~~\n> \t  ~~~\n>   "])(
+		"copies the list image after a tab-indented closing fence in %j", (prefix) => {
+			const doc = prefix + "![[b.png]]";
+			expect(classifySelection(doc, 0, doc.length)).toEqual({ kind: "mixed", embeds: ["![[b.png]]"] });
+			expect(convert(doc, 0, doc.length)).toBeNull();
+		}
+	);
+
 	it("skips reference titles in quotes and lists without losing the next image", () => {
 		const doc = '> [x]: url "t\n> ![[a.png]]\n> end"\n\n- [y]: url (t\n  ![[a.png]]\n  end)\n\n![[b.png]]';
 		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+	});
+
+	it.each([
+		"[x]: `example  \n![[b.png]]\nend`",
+		"[x]: `example code\n![[b.png]]",
+		'[x]:\n<https://example.test>\n"title"\n![[b.png]]',
+		'[x]:\n<my url> "title"\n![[b.png]]',
+	])("keeps a plain image next to a reference or unmatched backtick in %j", (doc) => {
+		const from = doc.indexOf("![[b.png]]");
+		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+		expect(classifySelection(doc, from, from + "![[b.png]]".length).kind).toBe("images");
 	});
 
 	it.each(["Text [x]: url", "\\[x]: url", "`[x]: url`"])(

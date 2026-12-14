@@ -97,6 +97,16 @@ function containerPrefix(text: string, parent: Container[] = []) {
 	}
 }
 
+/** A list may consume part of a tab. Count from column zero through quote
+ *  markers, keeping the original line for source offsets. */
+function expandListIndent(text: string): string {
+	const prefix = /^[ >\t]*\t/.exec(text)?.[0];
+	if (!prefix) return text;
+	let expanded = "";
+	for (const c of prefix) expanded += c === "\t" ? " ".repeat(4 - expanded.length % 4) : c;
+	return expanded + text.slice(prefix.length);
+}
+
 /** A block ends when its enclosing list item or quote ends. Blank lines within
  *  a list need no indentation. A quote still needs its marker. */
 function blockContent(text: string, owner: Container[]): string | null {
@@ -141,6 +151,8 @@ const isQuoteLine = (text: string): boolean => QUOTE_MARKER.test(text);
 /** An angle-bracket destination on its own line looks like HTML. Only keep it
  *  in the paragraph when a reference label precedes it and a title follows. */
 function referenceDestinationLine(lines: Line[], n: number, rest: string): boolean {
+	// A bare tag can still open an HTML block. The non-HTML reading checks the reference.
+	if (/^ {0,3}<\/?[a-z][a-z0-9-]*[ \t]*\/?>/i.test(rest)) return false;
 	const destination = /^ {0,3}<[^<>]*>(.*)$/.exec(rest);
 	if (!destination || !REFERENCE_LABEL_ONLY.test(containerPrefix(lines[n - 1]?.text ?? "").rest)) return false;
 	const suffix = destination[1] ?? "";
@@ -225,8 +237,9 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 	}
 	for (; i < lines.length; i++) {
 		const text = lines[i]?.text ?? "";
+		const structure = listOwner.length ? expandListIndent(text) : text;
 		if (block) {
-			const rest = blockContent(text, block.owner);
+			const rest = blockContent(structure, block.owner);
 			if (rest !== null) {
 				if (block.close.test(rest)) block = null;
 				continue;
@@ -237,8 +250,8 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 			if (isBlank(text)) html = false;
 			continue;
 		}
-		const quotes = quoteDepth(text);
-		const content = stripQuotes(text, quotes) ?? text;
+		const quotes = quoteDepth(structure);
+		const content = stripQuotes(structure, quotes) ?? structure;
 		const continues = reading.lazyIndent && start !== null;
 		const marker = LIST_MARKER.exec(content);
 		// Empty items and ordered markers other than 1 cannot interrupt prose.
@@ -247,7 +260,7 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 			((marker[1] !== undefined && Number(marker[1]) !== 1) || isBlank(content.slice(marker[0].length)));
 		const { depth, rest, owner } = literalMarker
 			? { depth: quotes, rest: content, owner: [] }
-			: containerPrefix(text, listOwner);
+			: containerPrefix(structure, listOwner);
 		listOwner = owner.length > depth ? owner : [];
 		const blank = isBlank(rest);
 		const heading = HEADING.test(rest);
@@ -349,12 +362,13 @@ function parseDestination(
 ): { end: number; destination: string } | null {
 	const reference = s[open] === ":";
 	let j = open + 1;
-	function skipSpace(): void {
+	function skipSpace(): boolean {
 		let continuation = false;
 		while (isSpace(s[j]) || (reference && continuation && s[j] === ">")) {
 			if (s[j] === "\n") continuation = true;
 			j++;
 		}
+		return continuation;
 	}
 	skipSpace();
 	let destination: string;
@@ -377,7 +391,7 @@ function parseDestination(
 		destination = s.slice(start, j);
 	}
 	const end = j;
-	skipSpace();
+	const nextLine = skipSpace();
 	const quote = s[j];
 	if (j > end && (quote === '"' || quote === "'" || quote === "(")) {
 		const closer = quote === "(" ? ")" : quote;
@@ -399,7 +413,9 @@ function parseDestination(
 		failedTitles.set(key, close);
 		return null;
 	}
-	if (reference) return { end, destination };
+	// A titleless definition must end on the destination line. Otherwise the
+	// apparent destination may contain an inline opener, such as a backtick.
+	if (reference) return nextLine || j === s.length ? { end, destination } : null;
 	return s[j] === ")" ? { end: j + 1, destination } : null;
 }
 
