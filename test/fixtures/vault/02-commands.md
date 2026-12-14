@@ -211,8 +211,39 @@ $5 for A
 ![[wide.svg]]
 and 3$ back
 
+### S8 image lines before a list item
+
+Select 219:0 to 220:13. Expect: one-click conversion, price line and list item outside.
+
+Costs $5 and
+![[wide.svg]]
+![[tall.svg]]
+- item $x$
+
+### M8 dollars in other table cells
+
+Select 229:0 to 229:28. Expect: Copy as gallery only.
+
+| a | b | c |
+| --- | --- | --- |
+| $5 | ![[wide.svg]] | $x$ |
+
+### M9 dollars in autolinks
+
+Select 235:0 to 235:79. Expect: Copy as gallery only.
+
+See <https://example.invalid/$a> ![[wide.svg]] <https://example.invalid/$b> end
+
+### N12 math closing at a line start
+
+Select 242:0 to 242:13. Expect: neither command.
+
+$x
+![[wide.svg]]
+$
+
 ### E1 end of file
 
-Keep these as the last lines, with no newline after the embed. Select 218:0 to 218:15 (one-click conversion). After undo, put the cursor at 218:15 and run Insert gallery.
+Keep these as the last lines, with no newline after the embed. Select 249:0 to 249:15 (one-click conversion). After undo, put the cursor at 249:15 and run Insert gallery.
 
 ![[square.svg]]
