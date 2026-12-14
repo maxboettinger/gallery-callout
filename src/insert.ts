@@ -76,6 +76,8 @@ function containerPrefix(text: string, parent: Container[] = []) {
 	let rest = continuation ?? text;
 	const owner: Container[] = continuation === null ? [] : [...parent];
 	let depth = owner.filter((part) => part === ">").length;
+	// Quotes after a list marker on this line open on this line.
+	let continued: number | null = null;
 	for (;;) {
 		const quote = QUOTE_MARKER.exec(rest);
 		if (quote) {
@@ -86,6 +88,7 @@ function containerPrefix(text: string, parent: Container[] = []) {
 		}
 		const list = LIST_MARKER.exec(rest);
 		if (list) {
+			continued ??= depth;
 			// Combine adjacent indents so blank lines cost nothing per nested list.
 			const indent = owner.at(-1);
 			if (typeof indent === "number") owner[owner.length - 1] = indent + list[0].length;
@@ -93,7 +96,7 @@ function containerPrefix(text: string, parent: Container[] = []) {
 			rest = rest.slice(list[0].length);
 			continue;
 		}
-		return { depth, rest, owner };
+		return { depth, rest, owner, continued: continued ?? depth };
 	}
 }
 
@@ -213,8 +216,9 @@ function contentStart(text: string, structure: string, rest: string): number {
 	return text.length;
 }
 
-/** A callout title is the first line of a quote. Obsidian parses it apart from the body. */
-const CALLOUT_TITLE = /^\[![^\]\n]+\]/;
+/** A callout title is the first line of a quote. Obsidian parses it apart from the body.
+ *  An optional fold marker, then a space, a tab or the line end follows the type. */
+const CALLOUT_TITLE = /^\[![^\]\n]+\][+-]?(?=[ \t]|$)/;
 
 const TABLE_DELIMITER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
@@ -297,6 +301,9 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 	let block: { owner: Container[]; close: RegExp } | null = null;
 	let listOwner: Container[] = [];
 	let html = false;
+	// Quote depth of the last line that went through containerPrefix, and its index.
+	let parsedLine = -1;
+	let parsedDepth = 0;
 	let i = 0;
 	if (lines[0]?.text.trimEnd() === "---") {
 		const close = lines.findIndex((l, n) => n > 0 && /^(---|\.\.\.)\s*$/.test(l.text));
@@ -325,9 +332,16 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		// Keep the marker when testing for blank lines, headings and other blocks.
 		const literalMarker = continues && quotes <= paragraphDepth && marker &&
 			((marker[1] !== undefined && Number(marker[1]) !== 1) || isBlank(content.slice(marker[0].length)));
-		const { depth, rest, owner } = literalMarker
-			? { depth: quotes, rest: content, owner: [] }
+		const { depth, rest, owner, continued } = literalMarker
+			? { depth: quotes, rest: content, owner: [], continued: quotes }
 			: containerPrefix(structure, listOwner);
+		// A list indent hides the previous line's quote markers from quoteDepth.
+		const previousDepth = Math.max(
+			quoteDepth(lines[i - 1]?.text ?? ""),
+			parsedLine === i - 1 ? parsedDepth : 0
+		);
+		parsedLine = i;
+		parsedDepth = depth;
 		listOwner = owner.length > depth ? owner : [];
 		const blank = isBlank(rest);
 		const heading = HEADING.test(rest);
@@ -396,7 +410,7 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		header = start === null && row && (reading.math === "paragraph" || owner.length === 0)
 			? { line: i, lead, pipes: row.map((k) => cells + k) }
 			: null;
-		const title = start === null && depth > quoteDepth(lines[i - 1]?.text ?? "") && CALLOUT_TITLE.test(rest);
+		const title = start === null && depth > Math.min(continued, previousDepth) && CALLOUT_TITLE.test(rest);
 		if (start === null) paragraphDepth = depth;
 		start ??= offset;
 		if (heading || title) flush(i + 1);
@@ -587,7 +601,8 @@ function inlineMathEnd(
 
 /** End of an autolink such as `<https://x>` or `<a@b.c>` at `i`, or null. Its text is
  *  literal, so a dollar inside it opens no math. Only URI forms that both views link
- *  count: other schemes and URIs without `//` can still hold math. */
+ *  count: other schemes and URIs without `//` can still hold math. Live Preview reads
+ *  a dollar right after the bracket as math, so an email starting with one is no link. */
 function autolinkEnd(s: string, i: number): number | null {
 	AUTOLINK.lastIndex = i;
 	return AUTOLINK.exec(s) ? AUTOLINK.lastIndex : null;
@@ -595,7 +610,7 @@ function autolinkEnd(s: string, i: number): number | null {
 
 const AUTOLINK = new RegExp(
 	"<(?:(?:https?|ftp|file)://[^\\x00-\\x20<>]*|" +
-		"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?" +
+		"(?!\\$)[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?" +
 		"(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)>",
 	"iy"
 );

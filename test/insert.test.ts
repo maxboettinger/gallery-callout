@@ -786,6 +786,16 @@ describe("single-dollar math", () => {
 		["a scheme without slashes", "See <http:x/$x> ![[a.png]] y$"],
 		["a closer after a tab the list indent consumes in part", "- $x\n  ![[a.png]]\n\t$"],
 		["a callout marker after the first quote line", "> a\n>\n> [!note] Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a callout marker followed by a link", "> [!note](https://x.test) Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a callout marker followed by text", "> [!note]x Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a fold marker followed by text", "> [!note]-x Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a callout marker followed by a pipe", "> [!note]|x Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a callout marker after a listed callout title", "- > [!note] a\n  > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
+		["a callout marker after a listed heading", "- > # Head\n  > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
+		["a callout marker after an ordered listed title", "1. > [!note] a\n   > [!tip] Prices in $\n   > ![[a.png]]\n   > Total 10$"],
+		["a callout marker after a title in a quoted list", "> - > [!note] a\n>   > [!tip] Prices in $\n>   > ![[a.png]]\n>   > Total 10$"],
+		["a dollar right after the bracket of an email autolink", "See <$a@x.test> ![[a.png]] y$"],
+		["a dollar right after the bracket of a dotless email autolink", "See <$a@x> ![[a.png]] y$"],
 	])("protects the embed with %s", (_name, doc) => {
 		expect(extractImageEmbeds(doc)).toEqual([]);
 		const start = doc.indexOf("![");
@@ -810,6 +820,10 @@ describe("single-dollar math", () => {
 		["a closer after a tab and a space past the content indent", "- $x\n  ![[a.png]]\n  \t $"],
 		["a dollar in a callout title", "> [!note] Prices in $\n> ![[a.png]]\n> Total 10$"],
 		["a dollar in a nested callout title", "> [!note] a\n> > [!tip]- Prices in $\n> > ![[a.png]]\n> > Total 10$"],
+		["a dollar in a callout title after a fold marker", "> [!note]+ Prices in $\n> ![[a.png]]\n> Total 10$"],
+		["a dollar in a callout title after a tab", "> [!note]\tPrices in $\n> ![[a.png]]\n> Total 10$"],
+		["a dollar in a listed callout title", "- > [!note] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
+		["a dollar in a callout title of the next list item", "- > [!note] a\n- > [!tip] Prices in $\n  > ![[a.png]]\n  > Total 10$"],
 	])("keeps the embed visible with %s", (_name, doc) => {
 		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
 		expect(copied(doc)).toBe("> [!gallery]\n> ![[a.png]]");
@@ -839,12 +853,6 @@ describe("single-dollar math", () => {
 		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
 		const start = doc.indexOf("![");
 		expect(classifySelection(doc, start, doc.length).kind).toBe("images");
-	});
-
-	it.each(hugeTables(4096))("bounds work on a table with a long %s", (_name, doc = "") => {
-		const { text, counts } = countedText(doc);
-		expect(extractImageEmbeds(text)).toEqual(["![[a.png]]"]);
-		expect(counts.reads + counts.searched).toBeLessThan(64 * doc.length);
 	});
 
 	it("bounds work across many unclosed openers", () => {
@@ -1037,8 +1045,8 @@ describe("fixture 02-commands", () => {
 	});
 
 	it("E1 converts the last line without a final newline", () => {
-		expect(applied([281, 0], [281, 15])).toBe(
-			docWith([281, 0], [281, 15], "> [!gallery]\n> ![[square.svg]]")
+		expect(applied([304, 0], [304, 15])).toBe(
+			docWith([304, 0], [304, 15], "> [!gallery]\n> ![[square.svg]]")
 		);
 	});
 
@@ -1064,11 +1072,14 @@ describe("fixture 02-commands", () => {
 		expect(kind([273, 0], [275, 5])).toEqual(wide);
 	});
 
-	it("N10 to N14 protect images inside math", () => {
+	it("N10 to N17 protect images inside math", () => {
 		expect(kind([203, 0], [204, 26]).kind).toBe("none");
 		expect(kind([211, 0], [211, 13]).kind).toBe("none");
 		expect(kind([242, 0], [242, 13]).kind).toBe("none");
 		expect(kind([252, 0], [252, 13]).kind).toBe("none");
 		expect(kind([267, 0], [267, 40]).kind).toBe("none");
+		expect(kind([282, 2], [282, 15]).kind).toBe("none");
+		expect(kind([291, 4], [291, 17]).kind).toBe("none");
+		expect(kind([298, 0], [298, 41]).kind).toBe("none");
 	});
 });

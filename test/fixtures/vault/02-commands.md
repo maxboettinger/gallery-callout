@@ -274,8 +274,31 @@ Select 273:0 to 275:5. Expect: Copy as gallery only. The last line holds two spa
   ![[wide.svg]]
   	 $
 
+### N15 callout marker followed by a link
+
+Select 282:2 to 282:15. Expect: neither command.
+
+> [!note](https://example.invalid) Prices in $
+> ![[wide.svg]]
+> Total 10$
+
+### N16 callout marker after a listed callout title
+
+Select 291:4 to 291:17. Expect: neither command.
+
+- > [!note] a
+  > [!tip] Prices in $
+  > ![[wide.svg]]
+  > Total 10$
+
+### N17 dollar right after the bracket of an email autolink
+
+Select 298:0 to 298:41. Expect: neither command.
+
+See <$a@example.invalid> ![[wide.svg]] y$
+
 ### E1 end of file
 
-Keep these as the last lines, with no newline after the embed. Select 281:0 to 281:15 (one-click conversion). After undo, put the cursor at 281:15 and run Insert gallery.
+Keep these as the last lines, with no newline after the embed. Select 304:0 to 304:15 (one-click conversion). After undo, put the cursor at 304:15 and run Insert gallery.
 
 ![[square.svg]]
