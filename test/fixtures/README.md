@@ -120,7 +120,8 @@ With 01 B4 and 03 K3 open: disable, inspect, enable, then reload the app twice.
 | 04 L14: page to the image labeled 26 (index 25) | Image and current dot agree, with the carousel gap. | not run | not run |
 | 04 L14 in right-to-left | Paging reaches the same labeled images. Record how RTL was set: app setting, or `dir="rtl"` on the callout content from the console. | not run | not run |
 | 03 F1 to F17 | The title or fold row stays visible. The fold toggles with Tab, Enter and Space, and a screen reader announces its state. | not run | not run |
-| 04 L14 to L17 in a narrow split pane on desktop | Columns follow the pane width. Nothing overflows. | not run | not run |
+| 04 L14 in a narrow split pane on desktop | The carousel stays inside the pane. | not run | not run |
+| 04 L15 to L17 in a narrow split pane on desktop | Columns follow the pane width. Nothing overflows. | not run | not run |
 | 01, 03, 04 on a phone or tablet | Layout, tap, paging and viewer work. Record the device. | not run | not run |
 | 04 L10, T1 with the snippet below | Padding correction applies to hidden titles and not to `plain`. | not run | not run |
 

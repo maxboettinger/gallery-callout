@@ -4,34 +4,39 @@ Path: @/src
 
 ### Overview
 
-- TypeScript source for the Gallery Callout Obsidian plugin, bundled by esbuild into the repo-root `main.js` that Obsidian actually loads.
-- Split along a DOM/no-DOM line: `options.ts` and `insert.ts` are pure, Obsidian-free functions; `main.ts`, `enhance.ts`, `settings.ts`, `lightbox.ts` touch the DOM or the Obsidian API.
-- JavaScript here only does what CSS cannot — the actual grid/masonry/carousel layout lives in `@/styles.css`, keyed off `data-callout="gallery"` and `data-callout-metadata` attributes this code never has to set (Obsidian's own callout renderer emits them).
+- TypeScript source of the plugin, bundled by esbuild into `main.js` at the repo root.
+- `options.ts` and `insert.ts` are pure and free of DOM and Obsidian imports. `main.ts`, `enhance.ts`, `settings.ts` and `lightbox.ts` use the DOM or the Obsidian API.
+- The layouts live in `@/styles.css`. This folder decides ownership, publishes state as classes, attributes and variables, and adds interaction.
 
 ### How it fits into the larger codebase
 
-- `@/styles.css` is the senior partner: it owns all layout and reads `--gc-*` custom properties. This folder's job is to publish state CSS can't derive on its own (parsed option tokens, theme-measured padding corrections, per-callout DOM like carousel nav/dots) and to add interactivity CSS can't provide (lightbox, carousel paging, keyboard nav).
-- `@/test/options.test.ts` and `@/test/insert.test.ts` unit-test the pure modules directly; nothing in this folder that touches the DOM is unit-tested — that's exercised manually in Obsidian.
-- `manifest.json`/`versions.json` at the repo root declare the `minAppVersion` this code must stay compatible with; `settings.ts`'s `requireApiVersion` branch exists because of that floor.
-- `@/docs/superpowers` holds the historical design specs/plans this code was built from; treat this folder's docs as the current state, those as history.
+- `enhance.ts` sets `.gc-gallery` on callouts of the active type with an image-only body. The stylesheet and all delegated handlers depend on that marker.
+- `@/test/options.test.ts` and `@/test/insert.test.ts` test the pure modules. `@/test/styles.test.ts` tests the stylesheet and reads class names from `enhance.ts`. DOM behavior is checked in Obsidian with `@/test/fixtures`.
+- `manifest.json` declares `minAppVersion`. Newer APIs need a guard, such as `requireApiVersion` in `settings.ts`.
 
 ### Core Implementation
 
-- **`main.ts`** — plugin entry (`onload`/settings load-save). Registers one capture-phase `click` listener on `document` that first tries `handleCarouselControlClick` (from `enhance.ts`), then falls through to the lightbox open logic. Also registers capture-phase `scroll`/`scrollend` listeners (scroll doesn't bubble, so capture is the only way to catch it at the document level) that call `updateCarouselDots`. `workspace.on("window-open")` re-registers the same three listeners on every pop-out window's own document — the lightbox itself stays main-window-only (its overlay is built on the main `document.body`). Also registers the `insert-gallery` and `selection-to-gallery` editor commands, built from pure helpers in `insert.ts`.
-- **`enhance.ts`** — the `MarkdownPostProcessor` (`galleryPostProcessor`) that attaches a `GalleryEnhancer` (`MarkdownRenderChild`) to each rendered gallery callout. `GalleryEnhancer.onload` hides the auto-generated "Gallery" title, wraps items needing captions in `.gc-item`/`.gc-caption`, and — for carousel mode — builds nav button (`.gc-nav`) and dot (`.gc-dot`) DOM with **no attached listeners**. Also exports the delegated handlers `handleCarouselControlClick` and `updateCarouselDots` that `main.ts` registers at the document level, plus `applyGalleryPadState`/`clearGalleryPadState` (theme padding correction via a hidden probe callout) and the cleanup functions `unenhanceCallout`/`cleanupEnhancedGalleries`.
-- **`options.ts`** — pure token parsing (`parseGalleryMeta`, mirrored by `MODE_PRECEDENCE` against the stylesheet's cascade order), `deriveCaption` (suppresses auto-filled filename/URL alt text), `balancedPadding` (theme padding-correction math), and `carouselIndex` (scroll-offset → page index, used by both the click handler and the scroll-sync handler so they agree).
-- **`insert.ts`** — pure functions behind the two editor commands: `GALLERY_SCAFFOLD`, `extractImageEmbeds` (filters a selection down to image-only embeds by extension), `buildGalleryCallout`.
-- **`settings.ts`** — the `GallerySettings` interface/defaults, `applySettingsToBody`/`clearBodyState` (publish plugin-wide defaults as `body` classes and `--gc-*-default` vars), and `GallerySettingTab`. The tab is dual-path: `getSettingDefinitions()` is one declarative list of settings, rendered either by the Obsidian 1.13+ built-in declarative renderer (`super.display()`, searchable in Obsidian's settings search) or, below that API floor, by `renderDefinitions()` walking the same list imperatively. `setControlValue` is the single write path for both branches, persisting via `plugin.saveSettings()`.
-- **`lightbox.ts`** — a standalone `Lightbox` class (no Obsidian API beyond `setIcon`) managing one overlay, keyboard nav (arrows/Escape), and a prev/next/counter UI. Instantiated once per plugin instance and reused across opens.
+- **`main.ts`** loads settings, registers the post-processor and the commands `insert-gallery`, `selection-to-gallery` and `copy-as-gallery`. `openDocument` gives each window its own body state and capture-phase listeners, also for pop-outs that were open before the plugin loaded. `onActivation` handles clicks and the Enter and Space keys for carousel controls, folds and the lightbox. `saveSettings` queues writes and refreshes open galleries after each successful one.
+- **`enhance.ts`** holds the rendering logic.
+  - `ownedItems` returns a callout's layout items, or null when the body is not image-only.
+  - `syncCalloutState` applies or removes all treatment for one callout: marker, `.gc-lone`, `.gc-no-title`, captions, openers, fold access and carousel controls. It can run repeatedly.
+  - `GalleryRegistry` tracks render children, including inactive callouts, and refreshes visible clones that have no render child.
+  - `handleCarouselControlClick` and `updateCarouselDots` are the delegated paging handlers.
+  - `applyGalleryPadState` measures theme padding with a hidden probe and publishes corrections on `body`.
+- **`options.ts`** parses tokens, validates the callout type, classifies callout content, derives captions and calculates theme padding, paging and focus order.
+- **`insert.ts`** scans the whole document for image embeds, classifies a selection as `images`, `mixed` or `none`, and plans the edits. `images` may be converted. `mixed` may only be copied.
+- **`settings.ts`** defines the settings, the body state and the settings tab. One list of definitions feeds the Obsidian 1.13+ renderer and the fallback for older versions.
+- **`lightbox.ts`** is the modal viewer. Each open creates the overlay and its listeners, and each close removes them and returns focus to the opener.
 
 ### Things to Know
 
-- **Carousel controls are delegated, not per-element.** Live Preview clones rendered callout DOM for the visible editor view: classes/attributes on the clone survive, but element references and listeners attached to the *original* (post-processed) elements do not reach it. `GalleryEnhancer.buildCarouselControls` therefore only builds `.gc-nav`/`.gc-dot` DOM; the actual click/scroll behavior lives in the exported `handleCarouselControlClick`/`updateCarouselDots` functions, registered once per window document (main + each pop-out) in `main.ts`, so they act on whichever clone the user is actually looking at.
-- **Carousel paging is instant, not smooth.** Chromium cancels `behavior: "smooth"` programmatic scrolls entirely on `scroll-snap-type: mandatory` containers (the scroll silently never happens), so `handleCarouselControlClick` uses an instant `scrollTo` and updates the active dot synchronously from the known target index rather than waiting on a scroll event.
-- **Same clone trap governs theme padding correction.** `applyGalleryPadState` can't fix asymmetric theme padding with inline styles on a callout's content element for the same reason (clones drop them); it measures once via a hidden probe and publishes the correction as body-level class + CSS variable pairs (`gc-titleless-pad`/`gc-pad-bottom`), which do reach clones. Re-run on the workspace `css-change` event to track theme switches.
-- **Cleanup is two-tier and easy to under-cover.** `MarkdownRenderChild.onunload` (→ `unenhanceCallout`) fires only on DOM detachment (note close/re-render), never on plugin disable, so `main.ts`'s `onload` also registers `cleanupEnhancedGalleries` as a full-document sweep on unload. Any new DOM or class the enhancer adds must be reversed in `unenhanceCallout` or disabling the plugin leaves it orphaned in open notes.
-- **Auto-title hiding is a documented heuristic, not detection.** `hideAutoTitle` matches the exact string "Gallery" because Obsidian's auto-fill and a deliberately typed title of that exact text are indistinguishable from the rendered DOM; see the README's "Known limitations".
-- **`MODE_PRECEDENCE` must track the stylesheet.** When a callout carries multiple mode tokens, `parseGalleryMeta` resolves to the same mode the CSS cascade would render (carousel beats masonry beats grid, per source order in `@/styles.css`) — if the stylesheet's rule order changes, this list must change with it or JS-derived state (e.g. whether carousel controls get built) will disagree with what's on screen.
-- **Settings tab must render identically on both API paths** — `getSettingDefinitions()` is the one place new settings get added; both the 1.13+ declarative path and the imperative fallback consume it, so a new control type needs a case in `renderDefinitions` too.
+- **Live Preview shows clones.** Classes and attributes survive, listeners and element references do not. Build controls without listeners and delegate at the document level.
+- **Ownership is per callout.** Work on the nearest callout and its direct children, so a nested gallery keeps its own controls and cleanup.
+- **Cleanup restores, it does not guess.** `rememberAttribute` stores original attribute values on the element, where clones carry them too. `data-gc-owner` marks elements of the current plugin load. Each addition needs its reversal in `unenhanceCallout`, or in `restoreAttribute` for callout classes.
+- **A null callout type means off.** It comes from an invalid stored value and disables rendering and commands. Only a missing key gets the default.
+- **The callout type needs Apply.** The text field changes a draft. `applyCalloutType` validates and saves it.
+- **Images change late.** Load and error events resync the callout. Only loaded, unlinked images in the main window become lightbox openers.
+- **Paging is instant.** Chromium cancels smooth programmatic scrolling on mandatory scroll-snap containers. Offsets include the gap and are negative in right-to-left layouts.
+- **`MODE_PRECEDENCE` must match the layout selectors** in `@/styles.css`, or controls and layout disagree.
 
 Created and maintained by Nori.
