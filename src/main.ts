@@ -1,4 +1,4 @@
-import { Editor, EditorPosition, Notice, Plugin } from "obsidian";
+import { Component, Editor, EditorPosition, Notice, Plugin } from "obsidian";
 import {
 	buildGalleryCallout,
 	buildSelectionReplacement,
@@ -23,7 +23,7 @@ import {
 	cleanupEnhancedGalleries,
 	clearGalleryPadState,
 	galleryCalloutOf,
-	galleryPostProcessor,
+	GalleryRegistry,
 	handleCarouselControlClick,
 	isPlainPrimaryClick,
 	ownedImages,
@@ -33,55 +33,30 @@ import {
 export default class GalleryCalloutPlugin extends Plugin {
 	settings: GallerySettings = DEFAULT_SETTINGS;
 	readonly lightbox = new Lightbox();
-	/** Documents with registered handlers: the main window and every open pop-out. */
-	private readonly documents = new Set<Document>([document]);
+	private readonly documents = new Map<Document, Component>();
+	private readonly galleries = new GalleryRegistry();
+	private pendingSave = Promise.resolve();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.addSettingTab(new GallerySettingTab(this.app, this));
-		applySettingsToBody(this.settings);
-		this.register(() => clearBodyState());
-		this.register(() => this.lightbox.close());
-		// GalleryEnhancer.onunload only fires on DOM detachment (note close / re-render), not
-		// on plugin disable, so this plugin-level sweep is needed to avoid leaving orphaned
-		// nav buttons, dots, item wrappers, and marker classes in still-open notes.
 		this.register(() => {
-			for (const doc of this.documents) cleanupEnhancedGalleries(doc);
+			this.galleries.clear();
+			this.lightbox.close();
 		});
-		applyGalleryPadState(this.settings.calloutType);
-		this.registerEvent(
-			this.app.workspace.on("css-change", () => applyGalleryPadState(this.settings.calloutType))
-		);
-		this.register(() => clearGalleryPadState());
-		// Capture phase: must run before Obsidian's own delegated img/video click
-		// handler (registered on the preview container in the bubble phase), which
-		// opens its native mobile-image-viewer on mobile whenever the event reaches
-		// it undisturbed. Intercepting in capture lets us stopPropagation() first.
-		this.registerDomEvent(document, "click", (evt) => this.onDocumentClick(evt), { capture: true });
-		// Carousel dot sync is also delegated (scroll doesn't bubble → capture).
-		// "scrollend" too: the last "scroll" event can fire mid-snap-animation, leaving
-		// the active dot one step behind; scrollend reports the settled position.
-		this.registerDomEvent(document, "scroll", (evt) => updateCarouselDots(evt), { capture: true });
-		this.registerDomEvent(document, "scrollend", (evt) => updateCarouselDots(evt), { capture: true });
-		// Pop-out windows get the carousel handlers too (their DOM never sees main-window
-		// listeners). The lightbox stays main-window-only — its overlay is built on the
-		// main document.body — which is the documented pop-out limitation.
-		this.registerEvent(
-			this.app.workspace.on("window-open", (ww) => {
-				this.documents.add(ww.doc);
-				this.registerDomEvent(ww.doc, "click", (evt) => handleCarouselControlClick(evt), {
-					capture: true,
-				});
-				this.registerDomEvent(ww.doc, "scroll", (evt) => updateCarouselDots(evt), {
-					capture: true,
-				});
-				this.registerDomEvent(ww.doc, "scrollend", (evt) => updateCarouselDots(evt), {
-					capture: true,
-				});
-			})
-		);
-		this.registerEvent(this.app.workspace.on("window-close", (ww) => this.documents.delete(ww.doc)));
-		this.registerMarkdownPostProcessor((el, ctx) => galleryPostProcessor(el, ctx, this.settings));
+		this.openDocument(document);
+		const workspace = this.app.workspace;
+		// Enabling the plugin can happen after pop-outs already exist.
+		workspace.iterateAllLeaves((leaf) => this.openDocument(leaf.view.containerEl.ownerDocument));
+		this.registerEvent(workspace.on("window-open", (win) => this.openDocument(win.doc)));
+		this.registerEvent(workspace.on("window-close", (win) => {
+			const handlers = this.documents.get(win.doc);
+			if (handlers) this.removeChild(handlers);
+		}));
+		this.registerEvent(workspace.on("css-change", () => {
+			for (const doc of this.documents.keys()) applyGalleryPadState(this.settings.calloutType, doc);
+		}));
+		this.registerMarkdownPostProcessor((el, ctx) => this.galleries.process(el, ctx, this.settings));
 
 		// Every command re-reads the editor when it runs, so the availability check and the
 		// edit always see the same document. None of them acts on several selections.
@@ -138,9 +113,61 @@ export default class GalleryCalloutPlugin extends Plugin {
 			"calloutType" in data ? normalizeCalloutType(data.calloutType) : DEFAULT_CALLOUT_TYPE;
 	}
 
-	async saveSettings(): Promise<void> {
-		await this.saveData(this.settings);
-		applySettingsToBody(this.settings);
+	// Serialize quick edits. Commands and render children keep reading the committed
+	// settings object while a write is pending, including when a write fails.
+	saveSettings(changes: Partial<GallerySettings>): Promise<void> {
+		this.pendingSave = this.pendingSave.then(async () => {
+			const next = { ...this.settings, ...changes };
+			try {
+				await this.saveData(next);
+			} catch (error) {
+				console.error("gallery-callout: save failed", error);
+				new Notice("Could not save gallery settings.");
+				return;
+			}
+			Object.assign(this.settings, next);
+			this.lightbox.close();
+			this.galleries.refresh(this.settings);
+			for (const doc of this.documents.keys()) this.refreshDocument(doc);
+		});
+		return this.pendingSave;
+	}
+
+	private refreshDocument(doc: Document): void {
+		applySettingsToBody(this.settings, doc.body);
+		applyGalleryPadState(this.settings.calloutType, doc);
+		this.galleries.refreshDocument(doc, this.settings);
+	}
+
+	private openDocument(doc: Document): void {
+		if (this.documents.has(doc)) return;
+		// Removing this child releases the document's listeners when a pop-out closes.
+		const handlers = this.addChild(new Component());
+		this.documents.set(doc, handlers);
+		handlers.register(() => {
+			this.documents.delete(doc);
+			this.galleries.releaseDocument(doc);
+			cleanupEnhancedGalleries(doc);
+			clearGalleryPadState(doc);
+			clearBodyState(doc.body);
+		});
+		// Capture clicks before Obsidian's native viewer. Only the main window hosts ours.
+		handlers.registerDomEvent(doc, "click", (evt) => {
+			if (doc === document) this.onDocumentClick(evt);
+			else handleCarouselControlClick(evt);
+		}, true);
+		for (const event of ["scroll", "scrollend"] as const) {
+			handlers.registerDomEvent(doc, event, updateCarouselDots, true);
+		}
+		for (const event of ["load", "error"] as const) {
+			handlers.registerDomEvent(doc, event, (evt) => {
+				const target = evt.target;
+				if (!doc.defaultView || !(target instanceof doc.defaultView.HTMLImageElement)) return;
+				const callout = target.closest<HTMLElement>(".callout");
+				if (callout) this.galleries.sync(callout, this.settings);
+			}, true);
+		}
+		this.refreshDocument(doc);
 	}
 
 	private onDocumentClick(evt: MouseEvent): void {

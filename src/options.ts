@@ -66,6 +66,13 @@ export function normalizeCalloutType(raw: unknown): string | null {
 	return CALLOUT_TYPE_PATTERN.test(name) ? name : null;
 }
 
+/** Both settings renderers show the same error before an edit can be applied. */
+export function validateCalloutType(value: string): string | undefined {
+	if (normalizeCalloutType(value) === null) {
+		return "Enter a name such as photo-gallery or [!photo-gallery], without options or a title.";
+	}
+}
+
 /** DOM-free description of one child of a callout's rendered content. The enhancer maps
  *  real nodes onto this: `image` is an owned image embed (also a broken or unresolved
  *  one), `linked-image` an image wrapped in a link, `break` a `<br>`, `text` a text
@@ -98,6 +105,10 @@ export function isOwnedGalleryContent(nodes: readonly GalleryNode[]): boolean {
 		}
 	}
 	return images > 0;
+}
+
+export function carouselControlsWanted(mode: GalleryMode, count: number): boolean {
+	return mode === "carousel" && count >= 2;
 }
 
 /** Layout gap as a safe non-negative number. */

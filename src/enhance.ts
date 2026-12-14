@@ -2,6 +2,7 @@ import { MarkdownPostProcessorContext, MarkdownRenderChild, setIcon } from "obsi
 import { isImageTarget } from "./insert";
 import {
 	balancedPadding,
+	carouselControlsWanted,
 	carouselIndex,
 	deriveCaption,
 	GalleryNode,
@@ -17,7 +18,7 @@ export const GALLERY_MARKER = "gc-gallery";
 
 const CAPTION_WRAPPER = "gc-item";
 // Live Preview copies attributes. A per-load value distinguishes our clones from authored HTML.
-const CAPTION_OWNER = crypto.getRandomValues(new Uint32Array(2)).join("-");
+const OWNER = crypto.getRandomValues(new Uint32Array(2)).join("-");
 
 /** Direct element children of `parent` that carry `cls`. Owned paths are always direct, so
  *  a nested callout's title, content or controls never answer for its parent. */
@@ -100,7 +101,7 @@ export function ownedItems(callout: HTMLElement): HTMLElement[] | null {
 /** Accept only the exact span pair we create. Count text nodes too, so no prose is skipped. */
 function itemCore(item: HTMLElement): HTMLElement | null {
 	if (!item.hasClass(CAPTION_WRAPPER)) return item;
-	if (item.localName !== "span" || item.getAttribute("data-gc-owner") !== CAPTION_OWNER) return null;
+	if (item.localName !== "span" || item.getAttribute("data-gc-owner") !== OWNER) return null;
 	if (item.childNodes.length !== 2) return null;
 	const core = item.firstChild;
 	const caption = item.lastChild;
@@ -136,9 +137,12 @@ function captionWrappers(callout: HTMLElement): HTMLElement[] {
 	return wrappers;
 }
 
-/** The carousel dots of an owned gallery, in page order. */
+function controls(callout: HTMLElement, cls: string): HTMLElement[] {
+	return directChildren(callout, cls).filter((el) => el.getAttribute("data-gc-owner") === OWNER);
+}
+
 function ownedDots(callout: HTMLElement): HTMLElement[] {
-	const container = directChild(callout, "gc-dots");
+	const container = controls(callout, "gc-dots")[0];
 	return container ? directChildren(container, "gc-dot") : [];
 }
 
@@ -150,41 +154,128 @@ function generatedTitle(type: string): string {
 	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-export function galleryPostProcessor(
-	el: HTMLElement,
-	ctx: MarkdownPostProcessorContext,
-	settings: GallerySettings
-): void {
-	const type = settings.calloutType;
-	if (type === null) return;
-	const callouts = Array.from(el.querySelectorAll<HTMLElement>(".callout"));
-	if (el.hasClass("callout")) callouts.unshift(el);
-	// Every callout is judged on its own direct content, so an inner gallery qualifies even
-	// when its outer callout stays native.
-	for (const callout of callouts) {
-		if (callout.hasClass(GALLERY_MARKER) || !isActiveTypeCallout(callout, type)) continue;
-		if (!ownedItems(callout)) continue;
-		callout.addClass(GALLERY_MARKER);
-		ctx.addChild(new GalleryEnhancer(callout, settings, type));
+/** Render children own the originals, including currently inactive candidates. A
+ *  visible Live Preview clone has no child, so settings changes also scan open documents. */
+export class GalleryRegistry {
+	private readonly children = new Map<HTMLElement, GalleryEnhancer>();
+	private disposed = false;
+
+	process(el: HTMLElement, ctx: MarkdownPostProcessorContext, settings: GallerySettings): void {
+		const candidates = Array.from(el.querySelectorAll<HTMLElement>(".callout"));
+		if (el.hasClass("callout")) candidates.unshift(el);
+		for (const callout of candidates) {
+			if (this.children.has(callout)) continue;
+			const child = new GalleryEnhancer(callout, this, settings);
+			try {
+				ctx.addChild(child);
+			} catch (error) {
+				this.detach(child);
+				console.error("gallery-callout: could not register render child", error);
+			}
+		}
+	}
+
+	attach(child: GalleryEnhancer, settings: GallerySettings): void {
+		if (this.disposed) return;
+		this.children.set(child.containerEl, child);
+		this.sync(child.containerEl, settings);
+	}
+
+	detach(child: GalleryEnhancer): void {
+		const callout = child.containerEl;
+		if (this.children.get(callout) !== child) return;
+		this.children.delete(callout);
+		safeUnenhance(callout);
+	}
+
+	sync(callout: HTMLElement, settings: GallerySettings): void {
+		if (this.disposed) return;
+		try {
+			syncCalloutState(callout, settings);
+		} catch (error) {
+			this.children.delete(callout);
+			console.error("gallery-callout: enhancement failed", error);
+			safeUnenhance(callout);
+		}
+	}
+
+	refresh(settings: GallerySettings): void {
+		for (const callout of this.children.keys()) this.sync(callout, settings);
+	}
+
+	refreshDocument(doc: Document, settings: GallerySettings): void {
+		for (const callout of Array.from(doc.querySelectorAll<HTMLElement>(".callout"))) {
+			if (!this.children.has(callout)) this.sync(callout, settings);
+		}
+	}
+
+	releaseDocument(doc: Document): void {
+		for (const child of this.children.values()) {
+			if (child.containerEl.ownerDocument === doc) this.detach(child);
+		}
+	}
+
+	clear(): void {
+		this.disposed = true;
+		for (const child of this.children.values()) this.detach(child);
 	}
 }
 
-/** Strip all enhancement DOM from one owned callout: removes its direct nav buttons and
- *  dots container, unwraps its owned caption wrappers in place and clears the marker
- *  classes. Never touches a nested callout. The marker classes go even when an earlier
- *  step throws. Shared by GalleryEnhancer (detach, failed setup) and
- *  cleanupEnhancedGalleries (plugin disable/unload). */
+class GalleryEnhancer extends MarkdownRenderChild {
+	constructor(
+		containerEl: HTMLElement,
+		private readonly registry: GalleryRegistry,
+		private readonly settings: GallerySettings
+	) {
+		super(containerEl);
+	}
+
+	onload(): void {
+		this.registry.attach(this, this.settings);
+	}
+
+	onunload(): void {
+		this.registry.detach(this);
+	}
+}
+
+// A per-load attribute travels with the clone. JSON distinguishes missing, empty
+// and non-empty native values. Never overwrite the original during a refresh.
+const ORIGINAL = `data-gc-original-${OWNER}-`;
+
+function rememberAttribute(el: HTMLElement, name: string): void {
+	if (!el.hasAttribute(ORIGINAL + name)) {
+		el.setAttribute(ORIGINAL + name, JSON.stringify(el.getAttribute(name)));
+	}
+}
+
+function restoreAttribute(el: HTMLElement, name: string): void {
+	const saved = el.getAttribute(ORIGINAL + name);
+	if (saved === null) return;
+	const value: unknown = JSON.parse(saved);
+	if (name === "class") {
+		// Native fold state and other classes can change while the gallery is active.
+		const classes = typeof value === "string" ? value.split(/\s+/) : [];
+		for (const cls of [GALLERY_MARKER, "gc-no-title"]) el.toggleClass(cls, classes.includes(cls));
+	} else if (typeof value === "string") el.setAttribute(name, value);
+	else el.removeAttribute(name);
+	el.removeAttribute(ORIGINAL + name);
+}
+
+function removeControls(callout: HTMLElement): void {
+	for (const el of [...controls(callout, "gc-nav"), ...controls(callout, "gc-dots")]) el.remove();
+}
+
 export function unenhanceCallout(callout: HTMLElement): void {
+	if (!callout.hasAttribute(ORIGINAL + "class")) return;
 	try {
-		for (const el of [...directChildren(callout, "gc-nav"), ...directChildren(callout, "gc-dots")]) {
-			el.remove();
-		}
+		removeControls(callout);
 		for (const wrapper of captionWrappers(callout)) {
 			const core = itemCore(wrapper);
 			if (core && itemKind(core)) wrapper.replaceWith(core);
 		}
 	} finally {
-		callout.removeClass(GALLERY_MARKER, "gc-no-title");
+		restoreAttribute(callout, "class");
 	}
 }
 
@@ -211,36 +302,39 @@ function safeUnenhance(callout: HTMLElement): void {
  *  is 0 on all sides (the .callout box carries the padding), so no corrections are
  *  published and the rules stay inert. A null type clears the state. Call on plugin
  *  load and on "css-change". */
-export function applyGalleryPadState(type: string | null): void {
+export function applyGalleryPadState(type: string | null, doc: Document): void {
 	if (type === null) {
-		clearGalleryPadState();
+		clearGalleryPadState(doc);
 		return;
 	}
-	const probe = document.body.createDiv({ cls: "markdown-rendered" });
-	probe.setCssStyles({ position: "absolute", visibility: "hidden", pointerEvents: "none" });
-	const callout = probe.createDiv({ cls: "callout", attr: { "data-callout": type } });
-	const content = callout.createDiv({ cls: "callout-content" });
-	const style = getComputedStyle(content);
-	const side = parseFloat(style.paddingLeft);
-	const top = balancedPadding(parseFloat(style.paddingTop), side);
-	const bottom = balancedPadding(parseFloat(style.paddingBottom), side);
-	probe.remove();
-	setEdgeState("gc-titleless-pad", "--gc-titleless-pad-top", top);
-	setEdgeState("gc-pad-bottom", "--gc-pad-bottom", bottom);
+	const probe = doc.body.createDiv({ cls: "markdown-rendered" });
+	try {
+		probe.setCssStyles({ position: "absolute", visibility: "hidden", pointerEvents: "none" });
+		const callout = probe.createDiv({ cls: "callout", attr: { "data-callout": type } });
+		const content = callout.createDiv({ cls: "callout-content" });
+		const style = doc.win.getComputedStyle(content);
+		const side = parseFloat(style.paddingLeft);
+		const top = balancedPadding(parseFloat(style.paddingTop), side);
+		const bottom = balancedPadding(parseFloat(style.paddingBottom), side);
+		setEdgeState(doc.body, "gc-titleless-pad", "--gc-titleless-pad-top", top);
+		setEdgeState(doc.body, "gc-pad-bottom", "--gc-pad-bottom", bottom);
+	} finally {
+		probe.remove();
+	}
 }
 
-export function clearGalleryPadState(): void {
-	setEdgeState("gc-titleless-pad", "--gc-titleless-pad-top", null);
-	setEdgeState("gc-pad-bottom", "--gc-pad-bottom", null);
+export function clearGalleryPadState(doc: Document): void {
+	setEdgeState(doc.body, "gc-titleless-pad", "--gc-titleless-pad-top", null);
+	setEdgeState(doc.body, "gc-pad-bottom", "--gc-pad-bottom", null);
 }
 
-function setEdgeState(cls: string, cssVar: string, pad: number | null): void {
+function setEdgeState(body: HTMLElement, cls: string, cssVar: string, pad: number | null): void {
 	if (pad !== null) {
-		document.body.style.setProperty(cssVar, `${pad}px`);
-		document.body.classList.add(cls);
+		body.style.setProperty(cssVar, `${pad}px`);
+		body.classList.add(cls);
 	} else {
-		document.body.style.removeProperty(cssVar);
-		document.body.classList.remove(cls);
+		body.style.removeProperty(cssVar);
+		body.classList.remove(cls);
 	}
 }
 
@@ -263,7 +357,7 @@ export function isPlainPrimaryClick(evt: MouseEvent): boolean {
  *  window's document in the capture phase (see main.ts) rather than on the buttons
  *  themselves: Live Preview clones rendered callout DOM, and clones keep classes and
  *  attributes but NOT event listeners, so per-element handlers go dead on the visible
- *  copy. Delegation keys off classes alone, which survive the clone. Only the direct
+ *  copy. Delegation checks classes and ownership attributes. Only the direct
  *  controls of the nearest owned callout count. Returns true when the click was a
  *  carousel control (callers stop further handling). */
 export function handleCarouselControlClick(evt: MouseEvent): boolean {
@@ -274,7 +368,7 @@ export function handleCarouselControlClick(evt: MouseEvent): boolean {
 	const content = callout ? directChild(callout, "callout-content") : null;
 	if (!btn || !callout || !content) return false;
 	const dots = ownedDots(callout);
-	if (!dots.includes(btn) && !directChildren(callout, "gc-nav").includes(btn)) return false;
+	if (!dots.includes(btn) && !controls(callout, "gc-nav").includes(btn)) return false;
 	evt.preventDefault();
 	evt.stopPropagation();
 	const index = btn.hasClass("gc-dot")
@@ -307,95 +401,75 @@ export function updateCarouselDots(evt: Event): void {
 	dots.forEach((dot, i) => dot.toggleClass("gc-active", i === active));
 }
 
-class GalleryEnhancer extends MarkdownRenderChild {
-	constructor(
-		containerEl: HTMLElement,
-		private readonly settings: GallerySettings,
-		private readonly type: string
+/** Shared by render children, visible clones, settings changes and late image events. */
+export function syncCalloutState(callout: HTMLElement, settings: GallerySettings): void {
+	const type = settings.calloutType;
+	const items = isActiveTypeCallout(callout, type) ? ownedItems(callout) : null;
+	if (!items || type === null) {
+		unenhanceCallout(callout);
+		return;
+	}
+	rememberAttribute(callout, "class");
+	callout.addClass(GALLERY_MARKER);
+	const meta = parseGalleryMeta(callout.getAttribute("data-callout-metadata"));
+	const title = directChild(callout, "callout-title");
+	const inner = title ? directChild(title, "callout-title-inner") : null;
+	const foldable = callout.hasClass("is-collapsible") || !!callout.getAttribute("data-callout-fold");
+	callout.toggleClass(
+		"gc-no-title",
+		!meta.title && !foldable && inner?.textContent?.trim() === generatedTitle(type)
+	);
+
+	for (const item of items) syncCaption(item);
+	const wanted = carouselControlsWanted(meta.mode ?? settings.defaultMode, items.length);
+	if (!wanted) removeControls(callout);
+	else if (
+		controls(callout, "gc-nav").length !== 2 ||
+		controls(callout, "gc-dots").length !== 1 ||
+		ownedDots(callout).length !== items.length
 	) {
-		super(containerEl);
+		removeControls(callout);
+		buildCarouselControls(callout, items.length);
 	}
+}
 
-	onload(): void {
-		try {
-			// The content may have changed since the post-processor marked the callout.
-			const items = ownedItems(this.containerEl);
-			if (!items) {
-				unenhanceCallout(this.containerEl);
-				return;
-			}
-			this.hideAutoTitle();
-			this.wrapWithCaptions(items);
-			const mode =
-				parseGalleryMeta(this.containerEl.getAttribute("data-callout-metadata")).mode ??
-				this.settings.defaultMode;
-			if (mode === "carousel" && items.length >= 2) this.buildCarouselControls(items.length);
-		} catch (error) {
-			console.error("gallery-callout: enhancement failed", error);
-			// Undo whatever this run added, so a half-enhanced callout falls back to native.
-			safeUnenhance(this.containerEl);
-		}
+function syncCaption(item: HTMLElement): void {
+	const core = itemCore(item);
+	if (!core) return;
+	const source = core.localName === "a" ? core.firstElementChild : core;
+	const caption = deriveCaption(source?.getAttribute("alt") ?? null, source?.getAttribute("src") ?? null);
+	if (core !== item) {
+		if (!caption) item.replaceWith(core);
+		else if (item.lastChild && item.lastChild.textContent !== caption) item.lastChild.textContent = caption;
+		return;
 	}
+	if (!caption) return;
+	const wrapper = createSpan({ cls: CAPTION_WRAPPER, attr: { "data-gc-owner": OWNER } });
+	wrapper.createSpan({ cls: "gc-caption", text: caption });
+	item.replaceWith(wrapper);
+	wrapper.prepend(item);
+}
 
-	// Everything this enhancer created by hand (nav buttons, dots container, caption
-	// wrappers, and the classes below) has to be undone here, or disabling/reloading the
-	// plugin leaves orphaned unstyled DOM behind. This only fires on DOM detachment
-	// (note close / re-render), not on plugin disable — see cleanupEnhancedGalleries for
-	// the plugin-level sweep that covers that case.
-	onunload(): void {
-		safeUnenhance(this.containerEl);
-	}
-
-	private hideAutoTitle(): void {
-		const callout = this.containerEl;
-		// A forced title stays, and a foldable callout keeps its title row and fold control.
-		if (parseGalleryMeta(callout.getAttribute("data-callout-metadata")).title) return;
-		if (callout.hasClass("is-collapsible") || callout.getAttribute("data-callout-fold")) return;
-		const title = directChild(callout, "callout-title");
-		const inner = title ? directChild(title, "callout-title-inner") : null;
-		// Obsidian fills an untitled callout's title with text generated from its type
-		// (not localized). We can't distinguish that from a deliberately typed identical
-		// title, so this exact-match heuristic hides both — a documented, deliberate
-		// trade-off (see README's "Known limitations").
-		if (inner?.textContent?.trim() === generatedTitle(this.type)) callout.addClass("gc-no-title");
-	}
-
-	private wrapWithCaptions(items: HTMLElement[]): void {
-		for (const item of items) {
-			if (item.hasClass(CAPTION_WRAPPER)) continue;
-			// A linked item is wrapped whole; its caption comes from the image inside.
-			const source = item.localName === "a" ? item.firstElementChild : item;
-			const caption = deriveCaption(source?.getAttribute("alt") ?? null, source?.getAttribute("src") ?? null);
-			if (!caption) continue;
-			const wrapper = createSpan({ cls: CAPTION_WRAPPER, attr: { "data-gc-owner": CAPTION_OWNER } });
-			wrapper.createSpan({ cls: "gc-caption", text: caption });
-			item.replaceWith(wrapper);
-			wrapper.prepend(item);
-		}
-	}
-
-	private buildCarouselControls(count: number): void {
-		const prev = this.containerEl.createEl("button", {
-			cls: "gc-nav gc-prev",
-			attr: { "aria-label": "Previous image" },
+function buildCarouselControls(callout: HTMLElement, count: number): void {
+	for (const [direction, label, icon] of [
+		["prev", "Previous image", "chevron-left"],
+		["next", "Next image", "chevron-right"],
+	] as const) {
+		const button = callout.createEl("button", {
+			cls: `gc-nav gc-${direction}`,
+			attr: { "aria-label": label, "data-gc-owner": OWNER },
 		});
-		setIcon(prev, "chevron-left");
-		const next = this.containerEl.createEl("button", {
-			cls: "gc-nav gc-next",
-			attr: { "aria-label": "Next image" },
-		});
-		setIcon(next, "chevron-right");
+		setIcon(button, icon);
+	}
 
-		// No listeners here — clicks and scroll-sync are handled by the delegated
-		// document-level handlers above, so the controls also work on Live Preview's
-		// cloned copies of this DOM (clones don't carry element listeners).
-		const dotsEl = this.containerEl.createDiv({ cls: "gc-dots" });
-		for (let i = 0; i < count; i++) {
-			const dot = dotsEl.createEl("button", {
-				cls: "gc-dot",
-				attr: { "aria-label": `Go to image ${i + 1}` },
-			});
-			if (i === 0) dot.addClass("gc-active");
-		}
+	const dots = callout.createDiv({ cls: "gc-dots", attr: { "data-gc-owner": OWNER } });
+	const content = directChild(callout, "callout-content");
+	const active = content ? Math.min(count - 1, carouselIndex(content.scrollLeft, content.clientWidth)) : 0;
+	for (let i = 0; i < count; i++) {
+		const dot = dots.createEl("button", {
+			cls: "gc-dot",
+			attr: { "aria-label": `Go to image ${i + 1}` },
+		});
+		dot.toggleClass("gc-active", i === active);
 	}
 }

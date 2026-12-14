@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_CALLOUT_TYPE,
 	balancedPadding,
+	carouselControlsWanted,
 	carouselIndex,
 	carouselOffset,
 	deriveCaption,
@@ -10,6 +11,7 @@ import {
 	nextFocusIndex,
 	normalizeCalloutType,
 	parseGalleryMeta,
+	validateCalloutType,
 	type GalleryNode,
 } from "../src/options";
 
@@ -160,6 +162,19 @@ describe("normalizeCalloutType", () => {
 	});
 });
 
+describe("validateCalloutType", () => {
+	it("shows a validation error for cleared, incomplete and malformed edits", () => {
+		for (const value of ["", "  ", "[!photo", "photo gallery", "gallery|grid"]) {
+			expect(validateCalloutType(value), value).toBeTruthy();
+		}
+	});
+
+	it("accepts the same bare names and complete wrappers as saved settings", () => {
+		expect(validateCalloutType("photo-gallery")).toBeUndefined();
+		expect(validateCalloutType(" [!Photo-Gallery] ")).toBeUndefined();
+	});
+});
+
 describe("isOwnedGalleryContent", () => {
 	const image: GalleryNode = { kind: "image" };
 	const linked: GalleryNode = { kind: "linked-image" };
@@ -200,6 +215,18 @@ describe("isOwnedGalleryContent", () => {
 		expect(isOwnedGalleryContent([other])).toBe(false);
 		expect(isOwnedGalleryContent([image, other])).toBe(false);
 		expect(isOwnedGalleryContent([other, image, br])).toBe(false);
+	});
+});
+
+describe("carouselControlsWanted", () => {
+	it("requires multiple carousel slides", () => {
+		expect(carouselControlsWanted("carousel", 1)).toBe(false);
+		expect(carouselControlsWanted("carousel", 2)).toBe(true);
+	});
+
+	it("keeps other layouts free of controls regardless of count", () => {
+		expect(carouselControlsWanted("grid", 3)).toBe(false);
+		expect(carouselControlsWanted("masonry", 4)).toBe(false);
 	});
 });
 

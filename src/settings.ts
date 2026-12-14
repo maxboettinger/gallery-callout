@@ -1,11 +1,12 @@
 import {
 	App,
+	Notice,
 	PluginSettingTab,
 	requireApiVersion,
 	Setting,
 	SettingDefinitionItem,
 } from "obsidian";
-import { DEFAULT_CALLOUT_TYPE } from "./options";
+import { DEFAULT_CALLOUT_TYPE, normalizeCalloutType, validateCalloutType } from "./options";
 import type { GalleryMode, ThumbHeight } from "./options";
 import type GalleryCalloutPlugin from "./main";
 
@@ -15,8 +16,7 @@ export interface GallerySettings {
 	defaultHeight: ThumbHeight;
 	thumbCaptions: boolean;
 	lightbox: boolean;
-	/** The one active callout type. Null while the saved value is invalid: generation
-	 *  (and, from enhancement on, plugin treatment) stays off until it is corrected. */
+	/** Invalid stored values disable both rendering and generation until corrected. */
 	calloutType: string | null;
 }
 
@@ -37,8 +37,7 @@ const HEIGHT_PX: Record<ThumbHeight, string> = {
 
 const MODE_CLASSES = ["gc-mode-grid", "gc-mode-masonry", "gc-mode-carousel"];
 
-export function applySettingsToBody(settings: GallerySettings): void {
-	const body = document.body;
+export function applySettingsToBody(settings: GallerySettings, body: HTMLElement): void {
 	body.classList.remove(...MODE_CLASSES);
 	body.classList.add(`gc-mode-${settings.defaultMode}`);
 	body.classList.toggle("gc-thumb-captions", settings.thumbCaptions);
@@ -47,8 +46,7 @@ export function applySettingsToBody(settings: GallerySettings): void {
 	body.style.setProperty("--gc-thumb-height-default", HEIGHT_PX[settings.defaultHeight]);
 }
 
-export function clearBodyState(): void {
-	const body = document.body;
+export function clearBodyState(body: HTMLElement): void {
 	body.classList.remove(...MODE_CLASSES, "gc-thumb-captions", "gc-lightbox-enabled");
 	body.style.removeProperty("--gc-columns-default");
 	body.style.removeProperty("--gc-thumb-height-default");
@@ -56,6 +54,7 @@ export function clearBodyState(): void {
 
 export class GallerySettingTab extends PluginSettingTab {
 	plugin: GalleryCalloutPlugin;
+	private draft?: string;
 
 	constructor(app: App, plugin: GalleryCalloutPlugin) {
 		super(app, plugin);
@@ -85,10 +84,31 @@ export class GallerySettingTab extends PluginSettingTab {
 			if (!("name" in item)) continue;
 			const setting = new Setting(this.containerEl).setName(item.name);
 			if (item.desc) setting.setDesc(item.desc);
+			if ("action" in item && item.action) {
+				const apply = item.action;
+				setting.addButton((button) =>
+					button.setButtonText("Apply").onClick(() => apply(setting.settingEl, 0))
+				);
+				continue;
+			}
 			if (!("control" in item) || !item.control) continue;
 			const control = item.control;
-			const value = (this.plugin.settings as unknown as Record<string, unknown>)[control.key];
-			if (control.type === "dropdown") {
+			const value = this.getControlValue(control.key);
+			if (control.type === "text") {
+				setting.addText((text) => {
+					const showError = (raw: string) => {
+						const error = validateCalloutType(raw);
+						text.inputEl.setCustomValidity(error ?? "");
+						setting.setDesc(error ?? item.desc ?? "");
+					};
+					const initial = typeof value === "string" ? value : "";
+					showError(initial);
+					text.setValue(initial).setPlaceholder(control.placeholder ?? "").onChange((raw) => {
+						showError(raw);
+						void this.setControlValue(control.key, raw);
+					});
+				});
+			} else if (control.type === "dropdown") {
 				setting.addDropdown((d) =>
 					d
 						.addOptions(control.options)
@@ -114,6 +134,26 @@ export class GallerySettingTab extends PluginSettingTab {
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		return [
+			{
+				name: "Callout type",
+				desc: "Enter a name or [!name], then apply it. Changing the type leaves your notes untouched.",
+				control: {
+					type: "text",
+					key: "calloutType",
+					placeholder: "photo-gallery",
+					validate: (raw) => {
+						// Invalid input never reaches setControlValue. Discard any valid prefix too.
+						this.draft = raw;
+						return validateCalloutType(raw);
+					},
+				},
+			},
+			{
+				name: "Apply callout type",
+				action: () => {
+					void this.applyCalloutType();
+				},
+			},
 			{
 				name: "Default layout",
 				desc: "Used when the callout does not specify a mode token.",
@@ -161,44 +201,76 @@ export class GallerySettingTab extends PluginSettingTab {
 					{
 						name: "Writing a gallery",
 						aliases: ["syntax", "tokens", "example", "help"],
-						desc: helpFragment(),
+						desc: helpFragment(this.plugin.settings.calloutType),
 					},
 				],
 			},
 		];
 	}
 
-	// The base implementation persists plugin.settings, but saveSettings() also
-	// re-applies body-level state (mode class, default vars) so changes take effect live.
+	hide(): void {
+		this.draft = undefined;
+		super.hide();
+	}
+
+	getControlValue(key: string): unknown {
+		if (key === "calloutType") return this.draft ?? this.plugin.settings.calloutType ?? "";
+		return this.plugin.settings[key as keyof GallerySettings];
+	}
+
 	async setControlValue(key: string, value: unknown): Promise<void> {
-		(this.plugin.settings as unknown as Record<string, unknown>)[key] = value;
-		await this.plugin.saveSettings();
+		if (key === "calloutType") {
+			this.draft = typeof value === "string" ? value : "";
+			return;
+		}
+		await this.plugin.saveSettings({ [key]: value });
+	}
+
+	private async applyCalloutType(): Promise<void> {
+		const raw = this.draft ?? this.plugin.settings.calloutType ?? "";
+		const type = normalizeCalloutType(raw);
+		if (type === null) {
+			new Notice(validateCalloutType(raw) ?? "Invalid callout type.");
+			return;
+		}
+		if (type === this.plugin.settings.calloutType) return;
+		await this.plugin.saveSettings({ calloutType: type });
+		// The user may have hidden the tab or started another edit during the write.
+		if (this.draft !== raw || this.plugin.settings.calloutType !== type) return;
+		this.draft = undefined;
+		if (requireApiVersion("1.13.0")) {
+			this.update();
+			this.containerEl.querySelector(".gc-settings-help")?.replaceWith(helpFragment(type));
+		} else this.display();
 	}
 }
 
-function helpFragment(): DocumentFragment {
+function helpFragment(type: string | null): DocumentFragment {
 	return createFragment((frag) => {
 		const help = frag.createDiv({ cls: "gc-settings-help" });
+		if (type === null) {
+			help.createEl("p", { text: "Apply a valid callout type to enable galleries and commands." });
+			return;
+		}
 		help.createEl("p", {
 			text:
-				"A gallery is a normal callout of type \"gallery\" filled with ordinary image embeds. " +
-				"Optional space-separated tokens after the | set the layout per callout: a mode " +
-				"(grid, masonry or carousel), a column count (2–6), a thumbnail height (short, " +
-				"medium or tall) and \"plain\" to drop the callout box and show only the images. " +
-				"Tokens you omit fall back to the defaults above.",
+				`Use [!${type}] with image embeds only. After |, separate options with spaces. ` +
+				"Choose grid, masonry or carousel, 2 to 6 columns and short, medium or tall thumbnails. " +
+				"Use plain to remove the box, title to keep the title, tile to size one image as a tile " +
+				"and fit to show the whole image. Omitted options use the defaults above.",
 		});
 		help.createEl("pre", {
 			text:
-				"> [!gallery|masonry 3]\n" +
+				`> [!${type}|masonry 3]\n` +
 				"> ![[photo-1.png]]\n" +
 				"> ![[photo-2.png|A caption]]\n" +
 				"> ![](https://example.com/photo.jpg)",
 		});
 		help.createEl("p", {
 			text:
-				"The \"Insert gallery\" command scaffolds an empty gallery at the cursor, and " +
-				"\"Turn selected images into gallery\" wraps the image embeds in the current " +
-				"selection into one.",
+				'"Insert gallery" adds an empty gallery at the cursor. ' +
+				'"Turn selected images into gallery" wraps complete image lines. ' +
+				'For a mixed selection, "Copy as gallery" copies the images as a gallery without editing the note.',
 		});
 	});
 }
