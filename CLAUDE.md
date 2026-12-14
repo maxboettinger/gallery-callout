@@ -11,7 +11,7 @@ An Obsidian plugin that turns a callout of ordinary image embeds into a grid, ma
 - `npm run dev`: esbuild watch mode, rebuilds `main.js` on change
 - `npm run build`: typecheck (`tsc -noEmit`) and production bundle
 - `npm test`: all tests (vitest). Single file: `npx vitest run test/options.test.ts`. Single test: `npx vitest run -t "<name>"`
-- `npm run lint`: eslint over `src/`, with the `eslint-plugin-obsidianmd` rules
+- `npm run lint`: eslint over `src/` and `test/`, with the `eslint-plugin-obsidianmd` rules
 
 Focused checks: `test/options.test.ts` for token, type, caption, paging and focus maths, `test/insert.test.ts` for the editor commands, `test/styles.test.ts` for any change to `styles.css`, the marker classes or the cleanup class list. No test renders a DOM. Check rendered behavior in Obsidian, separately in Reading view and Live Preview, with the fixture vault in `test/fixtures/` (protocol in its README). Never open a personal vault for this.
 

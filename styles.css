@@ -1,5 +1,11 @@
 /* gallery-callout */
 
+.gc-pad-probe {
+	position: absolute;
+	visibility: hidden;
+	pointer-events: none;
+}
+
 /* ===== Gallery callout: identity =====
    Shared knobs: --gc-gap is the gap every mode lays out with (and the G of the column
    maths below), --gc-min-tile the provisional minimum tile width, --gc-fit the object-fit

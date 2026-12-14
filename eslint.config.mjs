@@ -1,6 +1,5 @@
 import tsparser from "@typescript-eslint/parser";
 import obsidianmd from "eslint-plugin-obsidianmd";
-import globals from "globals";
 
 export default [
 	...obsidianmd.configs.recommended,
@@ -13,7 +12,6 @@ export default [
 	},
 	{
 		files: ["test/**/*.ts"],
-		languageOptions: { globals: globals.node },
 		rules: { "obsidianmd/no-nodejs-modules": "off" },
 	},
 	{

@@ -441,9 +441,8 @@ export function applyGalleryPadState(type: string | null, doc: Document): void {
 		clearGalleryPadState(doc);
 		return;
 	}
-	const probe = doc.body.createDiv({ cls: "markdown-rendered" });
+	const probe = doc.body.createDiv({ cls: "markdown-rendered gc-pad-probe" });
 	try {
-		probe.setCssStyles({ position: "absolute", visibility: "hidden", pointerEvents: "none" });
 		const callout = probe.createDiv({ cls: "callout", attr: { "data-callout": type } });
 		const content = callout.createDiv({ cls: "callout-content" });
 		const style = doc.win.getComputedStyle(content);
