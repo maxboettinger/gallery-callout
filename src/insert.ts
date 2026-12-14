@@ -63,34 +63,62 @@ function splitLines(doc: string): Line[] {
 const isBlank = (text: string): boolean => text.trim() === "";
 
 const LIST_MARKER = /^ {0,3}(?:[-+*]|(\d{1,9})[.)])(?: +|$)/;
+const QUOTE_MARKER = /^ {0,3}> ?/;
+const REFERENCE_LABEL_ONLY = /^ {0,3}\[(?:\\.|[^[\]\\])+\]:[ \t]*$/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const DIVIDER = /^ {0,3}(?:(?:=+|-+)[ \t]*|(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 
-/** Quote depth and the rest of the line after list and quote markers. */
-function containerPrefix(text: string): { depth: number; rest: string } {
-	let depth = 0;
-	let rest = text;
+/** A list contributes its content indent, a quote requires another marker. */
+type Container = number | ">";
+
+function containerPrefix(text: string, parent: Container[] = []) {
+	const continuation = parent.length ? blockContent(text, parent) : null;
+	let rest = continuation ?? text;
+	const owner: Container[] = continuation === null ? [] : [...parent];
+	let depth = owner.filter((part) => part === ">").length;
 	for (;;) {
-		const quote = /^ {0,3}> ?/.exec(rest);
+		const quote = QUOTE_MARKER.exec(rest);
 		if (quote) {
 			depth++;
+			owner.push(">");
 			rest = rest.slice(quote[0].length);
 			continue;
 		}
 		const list = LIST_MARKER.exec(rest);
 		if (list) {
+			// Combine adjacent indents so blank lines cost nothing per nested list.
+			const indent = owner.at(-1);
+			if (typeof indent === "number") owner[owner.length - 1] = indent + list[0].length;
+			else owner.push(list[0].length);
 			rest = rest.slice(list[0].length);
 			continue;
 		}
-		return { depth, rest };
+		return { depth, rest, owner };
 	}
+}
+
+/** A block ends when its enclosing list item or quote ends. Blank lines within
+ *  a list need no indentation. A quote still needs its marker. */
+function blockContent(text: string, owner: Container[]): string | null {
+	let rest = text;
+	for (const part of owner) {
+		if (part === ">") {
+			const quote = QUOTE_MARKER.exec(rest);
+			if (!quote) return null;
+			rest = rest.slice(quote[0].length);
+		} else {
+			if (!isBlank(rest.slice(0, part))) return null;
+			rest = rest.slice(part);
+		}
+	}
+	return rest;
 }
 
 function quoteDepth(text: string): number {
 	let depth = 0;
 	let rest = text;
 	let quote: RegExpExecArray | null;
-	while ((quote = /^ {0,3}> ?/.exec(rest))) {
+	while ((quote = QUOTE_MARKER.exec(rest))) {
 		depth++;
 		rest = rest.slice(quote[0].length);
 	}
@@ -101,14 +129,25 @@ function quoteDepth(text: string): number {
 function stripQuotes(text: string, depth: number): string | null {
 	let rest = text;
 	for (let i = 0; i < depth; i++) {
-		const quote = /^ {0,3}> ?/.exec(rest);
+		const quote = QUOTE_MARKER.exec(rest);
 		if (!quote) return null;
 		rest = rest.slice(quote[0].length);
 	}
 	return rest;
 }
 
-const isQuoteLine = (text: string): boolean => /^ {0,3}>/.test(text);
+const isQuoteLine = (text: string): boolean => QUOTE_MARKER.test(text);
+
+/** An angle-bracket destination on its own line looks like HTML. Only keep it
+ *  in the paragraph when a reference label precedes it and a title follows. */
+function referenceDestinationLine(lines: Line[], n: number, rest: string): boolean {
+	const destination = /^ {0,3}<[^<>]*>(.*)$/.exec(rest);
+	if (!destination || !REFERENCE_LABEL_ONLY.test(containerPrefix(lines[n - 1]?.text ?? "").rest)) return false;
+	const suffix = destination[1] ?? "";
+	return isBlank(suffix)
+		? /^[ \t]*["'(]/.test(containerPrefix(lines[n + 1]?.text ?? "").rest)
+		: /^[ \t]+["'(]/.test(suffix);
+}
 
 /** One way to read block structure the scanner cannot settle on its own. */
 interface Reading {
@@ -131,6 +170,7 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 	let start: number | null = null;
 	let paragraphDepth = 0;
 	const commentBlocks = new Map<number, { line: number; depth: number }>();
+	const referenceStarts = new Set<number>();
 
 	// Only the inline scanner can tell whether a line-leading <!-- is literal
 	// code. Once accepted, a block comment cannot take lazy continuation lines.
@@ -164,17 +204,19 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		if (start === null) return;
 		const base = start;
 		const chunk = doc.slice(base, lines[before - 1]?.end ?? base);
-		region = scanChunk(chunk, base, region, spans, (open, inLabel) => {
+		region = scanChunk(chunk, base, region, spans, referenceStarts, (open, inLabel) => {
 			const end = blockEnd(base + open, before, inLabel);
 			if (end !== null) return end === -1 ? -1 : end - base;
 			const close = chunk.indexOf("-->", open + 4);
 			return close === -1 ? -1 : close + 3;
 		});
 		commentBlocks.clear();
+		referenceStarts.clear();
 		start = null;
 	}
 
-	let fence: { char: string; length: number; depth: number } | null = null;
+	let block: { owner: Container[]; close: RegExp } | null = null;
+	let listOwner: Container[] = [];
 	let html = false;
 	let i = 0;
 	if (lines[0]?.text.trimEnd() === "---") {
@@ -183,15 +225,13 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 	}
 	for (; i < lines.length; i++) {
 		const text = lines[i]?.text ?? "";
-		if (fence) {
-			const rest = stripQuotes(text, fence.depth);
-			if (rest !== null && quoteDepth(text) >= fence.depth) {
-				const close = /^ {0,3}(`+|~+)\s*$/.exec(rest);
-				const run = close?.[1];
-				if (run && run[0] === fence.char && run.length >= fence.length) fence = null;
+		if (block) {
+			const rest = blockContent(text, block.owner);
+			if (rest !== null) {
+				if (block.close.test(rest)) block = null;
 				continue;
 			}
-			fence = null; // The enclosing quote ended, and the fence with it.
+			block = null;
 		}
 		if (html) {
 			if (isBlank(text)) html = false;
@@ -205,7 +245,10 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		// Keep the marker when testing for blank lines, headings and other blocks.
 		const literalMarker = continues && quotes <= paragraphDepth && marker &&
 			((marker[1] !== undefined && Number(marker[1]) !== 1) || isBlank(content.slice(marker[0].length)));
-		const { depth, rest } = literalMarker ? { depth: quotes, rest: content } : containerPrefix(text);
+		const { depth, rest, owner } = literalMarker
+			? { depth: quotes, rest: content, owner: [] }
+			: containerPrefix(text, listOwner);
+		listOwner = owner.length > depth ? owner : [];
 		const blank = isBlank(rest);
 		const heading = HEADING.test(rest);
 		const divider = DIVIDER.test(rest);
@@ -213,11 +256,13 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		const run = open?.[1];
 		const opensFence = run && !(run[0] === "`" && (open?.[2] ?? "").includes("`"));
 		const indented = /^(?: {4}|\t| {0,3}\t)/.test(content) && !continues;
-		const opensHtml = reading.html && /^ {0,3}(?!<!--)<[A-Za-z/!?]/.test(content);
+		const rawTag = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i.exec(rest)?.[1];
+		const opensHtml = reading.html && /^ {0,3}(?!<!--)<[A-Za-z/!?]/.test(content) &&
+			!(start !== null && referenceDestinationLine(lines, i, rest));
 		// A deeper quote starts a block. Fewer markers can still be lazy continuation
 		// lines of the same paragraph, including its code spans and link labels.
 		const list = marker && !reading.lazyIndent;
-		const startsBlock = opensFence || indented || opensHtml;
+		const startsBlock = opensFence || indented || rawTag || opensHtml;
 		if (blank || heading || divider || startsBlock || depth > paragraphDepth || list) {
 			flush(i);
 		}
@@ -234,15 +279,20 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 			start = (lines[i]?.start ?? 0) + close + 3;
 			continue;
 		}
-		if (startsBlock) {
-			if (opensFence) fence = { char: run[0] ?? "`", length: run.length, depth };
-			else html = opensHtml;
+		if (startsBlock && !region) {
+			if (opensFence) {
+				block = { owner, close: new RegExp(`^ {0,3}${run[0]}{${run.length},}\\s*$`) };
+			} else if (rawTag) {
+				const close = new RegExp(`</${rawTag}[ \\t]*>`, "i");
+				if (!close.test(rest)) block = { owner, close };
+			} else html = opensHtml;
 			continue;
 		}
 		const offset = lines[i]?.start ?? 0;
 		if (/^ {0,3}<!--/.test(rest)) {
 			commentBlocks.set(offset + text.indexOf("<!--"), { line: i, depth });
 		}
+		if (/^ {0,3}\[/.test(rest)) referenceStarts.add(offset + text.indexOf("["));
 		if (start === null) paragraphDepth = depth;
 		start ??= offset;
 		if (heading) flush(i + 1);
@@ -290,15 +340,23 @@ function labelEnd(
 const isSpace = (c: string | undefined): boolean =>
 	c === " " || c === "\t" || c === "\n" || c === "\r";
 
-/** A `(destination "title")` starting at `open`. Whitespace and the title may span lines
- *  of the chunk, which holds no blank line. */
+/** Inline `(destination "title")` or reference `: destination "title"`. A title may
+ *  span lines of the chunk, which holds no blank line. */
 function parseDestination(
 	s: string,
 	open: number,
 	failedTitles: Map<string, number>
 ): { end: number; destination: string } | null {
+	const reference = s[open] === ":";
 	let j = open + 1;
-	while (isSpace(s[j])) j++;
+	function skipSpace(): void {
+		let continuation = false;
+		while (isSpace(s[j]) || (reference && continuation && s[j] === ">")) {
+			if (s[j] === "\n") continuation = true;
+			j++;
+		}
+	}
+	skipSpace();
 	let destination: string;
 	if (s[j] === "<") {
 		const close = s.slice(j + 1).search(/[<>\n]/);
@@ -318,24 +376,30 @@ function parseDestination(
 		if (depth > 0) return null;
 		destination = s.slice(start, j);
 	}
-	const spaced = isSpace(s[j]);
-	while (isSpace(s[j])) j++;
+	const end = j;
+	skipSpace();
 	const quote = s[j];
-	if (spaced && (quote === '"' || quote === "'" || quote === "(")) {
+	if (j > end && (quote === '"' || quote === "'" || quote === "(")) {
 		const closer = quote === "(" ? ")" : quote;
-		// Later openers before the same unescaped closer or EOF share the failure.
-		if (j < (failedTitles.get(closer) ?? 0)) return null;
+		// The same closer can fail the inline suffix and still end a definition.
+		const key = reference ? ":" + closer : closer;
+		if (j < (failedTitles.get(key) ?? 0)) return null;
 		for (j++; j < s.length && s[j] !== closer; j++) {
 			if (s[j] === "\\") j++;
 		}
 		const close = j;
 		j++;
-		while (isSpace(s[j])) j++;
-		if (s[j] !== ")") {
-			failedTitles.set(closer, close);
-			return null;
+		if (reference) {
+			while (s[j] === " " || s[j] === "\t") j++;
+			if (j === s.length || s[j] === "\n" || s[j] === "\r") return { end: j, destination };
+		} else {
+			skipSpace();
+			if (s[j] === ")") return { end: j + 1, destination };
 		}
+		failedTitles.set(key, close);
+		return null;
 	}
+	if (reference) return { end, destination };
 	return s[j] === ")" ? { end: j + 1, destination } : null;
 }
 
@@ -371,6 +435,7 @@ function scanChunk(
 	base: number,
 	region: string | null,
 	out: EmbedSpan[],
+	referenceStarts: Set<number>,
 	commentEnd: CommentEnd
 ): string | null {
 	const failedTitles = new Map<string, number>();
@@ -430,9 +495,9 @@ function scanChunk(
 				i++;
 				continue;
 			}
-			i = label;
-			const dest = s[i] === "(" ? parseDestination(s, i, failedTitles) : null;
-			if (dest) i = dest.end;
+			const reference = s[label] === ":" && referenceStarts.has(base + i);
+			const dest = reference || s[label] === "(" ? parseDestination(s, label, failedTitles) : null;
+			i = dest?.end ?? label;
 		} else {
 			i++;
 		}
@@ -520,35 +585,27 @@ function isWholeImageLines(
 	const consumedNewline = doc[to - 1] === "\n";
 	const atLineEnd = to === doc.length || doc.startsWith("\n", to) || doc.startsWith("\r\n", to);
 	if (!consumedNewline && !atLineEnd) return false;
-	for (const [n, line] of lines.entries()) {
-		if (line.start < from) continue;
+	let inList = false;
+	let cursor = 0;
+	for (const line of lines) {
 		if (line.start >= to) break;
 		if (line.end > to) return false; // Guard: never accept a partly selected line.
-		const own = inside.filter((span) => span.start >= line.start && span.end <= line.end);
-		if (own.length === 0) {
-			if (!isBlank(line.text)) return false;
+		if (isBlank(line.text)) {
+			inList = false;
 			continue;
 		}
-		const span = own[0];
-		if (own.length > 1 || !span) return false;
-		// Leading whitespace may nest the line in a list item; trailing whitespace is fine.
-		if (span.start !== line.start || !isBlank(doc.slice(span.end, line.end))) return false;
-		if (inListParagraph(lines, n)) return false;
-	}
-	return true;
-}
-
-/** True when line `n` may continue a list item: an earlier line of its paragraph, back to
- *  the last blank line, is indented or starts with a list marker (after quote markers). */
-function inListParagraph(lines: Line[], n: number): boolean {
-	for (let k = n - 1; k >= 0; k--) {
-		const text = lines[k]?.text ?? "";
-		if (isBlank(text)) return false;
-		if (/^\s/.test(text) || LIST_MARKER.test(stripQuotes(text, quoteDepth(text)) ?? text)) {
-			return true;
+		// An indented or list line before the selection can own the rest of the paragraph.
+		if (line.start < from) {
+			const text = line.text;
+			inList ||= /^\s/.test(text) || LIST_MARKER.test(stripQuotes(text, quoteDepth(text)) ?? text);
+			continue;
 		}
+		// Spans are ordered. Only whitespace may follow the one embed on this line.
+		const span = inside[cursor++];
+		if (inList || !span || span.start !== line.start || span.end > line.end) return false;
+		if (!isBlank(doc.slice(span.end, line.end))) return false;
 	}
-	return false;
+	return cursor === inside.length;
 }
 
 /** A replacement of `[from, to)` in the document. */

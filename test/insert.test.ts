@@ -31,12 +31,13 @@ function convert(doc: string, from: number, to: number, type = "gallery"): strin
 	return edit ? doc.slice(0, edit.from) + edit.text + doc.slice(edit.to) : null;
 }
 
-/** Count indexed reads and indexOf search distances across document and paragraph slices. */
+/** Count indexed reads, search distances and trims across document and paragraph slices. */
 function countedText(doc: string) {
-	const counts = { reads: 0, searched: 0 };
+	const counts = { reads: 0, searched: 0, trims: 0 };
 	const wrap = (text: string): string => new Proxy(new String(text), {
 		get(target, key): unknown {
 			if (key === Symbol.toPrimitive) return () => text;
+			if (key === "trim") return () => { counts.trims++; return text.trim(); };
 			if (key === "slice") return (start: number, end?: number) => wrap(text.slice(start, end));
 			if (key === "indexOf") return (needle: string, start = 0) => {
 				const end = text.indexOf(needle, start);
@@ -320,6 +321,29 @@ describe("classifySelection", () => {
 	});
 
 	it.each([
+		"10. ~~~\n    x\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"- item\n  ~~~\n  x\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"1. item\n\n   ~~~\n   x\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"> - item\n>   ~~~\n>   ![[a.png]]\n>     ~~~\n\n",
+		"> 10) ```ts\n>     x\n>       ````\n\n```\n![[a.png]]\n```",
+		"10. > ~~~\n    > x\n    > ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"- - ~~~\n    x\n    ~~~\n\n~~~\n![[a.png]]\n~~~",
+		"10. ~~~\n    x\n\n~~~\n![[a.png]]\n~~~",
+		"~~~\n    ~~~\n![[a.png]]\n~~~\n",
+		...["pre", "script", "style", "textarea"].map(
+			(tag) => `<${tag}>\n\n![[a.png]]\n</${tag}>`
+		),
+		'<PRE class="demo">\r\n\r\n</style>\r\n\r\n![[a.png]]\r\n</Pre>',
+		"<pre>\n\n~~~\n![[a.png]]\n</pre>",
+		"[x]:\n<div>\n![[a.png]]\n</div>\n",
+		'[x]: url "t\n![[a.png]]\nend"\n\n[x]',
+		"[x]: url 't\n![[a.png]]\nend'",
+		"[x]: url (t\\)\n![[a.png]]\nend)",
+		'[x]:\r\n<my url>\r\n"title\r\n![[a.png]]\r\nend"',
+		'[x]: a_(b) "t\\"\n![[a.png]]\nend"',
+		'[x]: url "first"\n[y]: other "t\n![[a.png]]\nend"',
+		"[bad](url (oops\n[x]: url (t\n![[a.png]]\nend)",
+		"[bad]: url (oops\n[x](url (t\n![[a.png]]\nend))",
 		"> <!--\n\n~~~html\n-->\n![[a.png]]\n~~~",
 		"> text <!--\n~~~html\n-->\n![[a.png]]\n~~~",
 		"> text\nlazy <!--\n\n```\n-->\n![[a.png]]\n```",
@@ -469,6 +493,51 @@ describe("classifySelection", () => {
 		expect(classifySelection("<div>\n![[a.png]]\n</div>", 6, 16).kind).toBe("none");
 	});
 
+	it.each([
+		"<pre>example</pre>", "> <pre>\n>", "~~~\n<pre>\n~~~", "    <pre>\n", "`<pre>`",
+		"%%\n<pre>\n%%\n", "$$\n<pre>\n$$\n", "<!--\n<pre>\n-->",
+	])(
+		"keeps the following image visible after %j",
+		(prefix) => {
+			const doc = prefix + "\n![[b.png]]";
+			expect(classifySelection(doc, prefix.length + 1, doc.length).kind).toBe("images");
+		}
+	);
+
+	it("ignores fence markers and embeds until the raw HTML block ends or reaches EOF", () => {
+		const doc = "![[b.png]]\n<pre>\n\n![[a.png]]\n\n~~~\n\n![](hidden.png)";
+		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+	});
+
+	it("bounds work on blank lines inside a deeply nested list fence", () => {
+		const doc = "- ".repeat(128) + "~~~\n" + "\n".repeat(128) + " ".repeat(256) + "~~~\n\n![[b.png]]";
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual(["![[b.png]]"]);
+		expect(counts.trims).toBeLessThan(16 * doc.length);
+	});
+
+	it("skips reference titles in quotes and lists without losing the next image", () => {
+		const doc = '> [x]: url "t\n> ![[a.png]]\n> end"\n\n- [y]: url (t\n  ![[a.png]]\n  end)\n\n![[b.png]]';
+		expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+	});
+
+	it.each(["Text [x]: url", "\\[x]: url", "`[x]: url`"])(
+		"keeps the image after a literal reference prefix %j", (prefix) => {
+			const doc = prefix + ' "title\n![[b.png]]\nend"';
+			expect(extractImageEmbeds(doc)).toEqual(["![[b.png]]"]);
+		}
+	);
+
+	it.each([
+		{ invalid: "missing closer", suffix: "" },
+		{ invalid: "trailing text", suffix: ")" + " ".repeat(1280) + "trailing\n" },
+	])("bounds repeated malformed reference titles with $invalid", ({ suffix }) => {
+		const doc = "[x]: url (\n".repeat(128) + suffix + "![[b.png]]";
+		const { text, counts } = countedText(doc);
+		expect(classifySelection(text, doc.indexOf("!"), doc.length).kind).toBe("images");
+		expect(counts.reads + counts.searched).toBeLessThan(32 * doc.length);
+	});
+
 	it("does not let an HTML-like line hide a fence opener", () => {
 		const doc = "<https://x.test>\n~~~\n\n![[a.png]]\n~~~";
 		expect(classifySelection(doc, ...lineRange(doc, 3)).kind).toBe("none");
@@ -539,6 +608,24 @@ describe("classifySelection", () => {
 		expect(classifySelection(lazy, ...lineRange(lazy, 1)).kind).toBe("mixed");
 		const after = "- item\n\n![[a.png]]";
 		expect(classifySelection(after, ...lineRange(after, 2)).kind).toBe("images");
+	});
+
+	it("checks a long paragraph of image lines with bounded work per line", () => {
+		const n = 512;
+		const doc = "![[a.png]]\n".repeat(n);
+		const { text, counts } = countedText(doc);
+		const selection = classifySelection(text, 0, doc.length);
+		expect(selection.kind).toBe("images");
+		expect(selection.embeds).toHaveLength(n);
+		expect(counts.trims).toBeLessThan(32 * n);
+	});
+
+	it("carries list context into the range and resets at a blank separator", () => {
+		const doc = "> - item\ntext\n![[a.png]]\n  \n![[b.png]]\n![[c.png]]";
+		expect(classifySelection(doc, doc.indexOf("!"), doc.length).kind).toBe("mixed");
+		expect(classifySelection(doc, doc.indexOf("  "), doc.length)).toEqual({
+			kind: "images", embeds: ["![[b.png]]", "![[c.png]]"],
+		});
 	});
 });
 
