@@ -441,7 +441,9 @@ export function applyGalleryPadState(type: string | null, doc: Document): void {
 		clearGalleryPadState(doc);
 		return;
 	}
-	const probe = doc.body.createDiv({ cls: "markdown-rendered gc-pad-probe" });
+	const probe = doc.body.createDiv({ cls: "markdown-rendered" });
+	// eslint-disable-next-line obsidianmd/no-static-styles-assignment -- Measurement probe must not be overridable by theme CSS.
+	probe.setCssStyles({ position: "absolute", visibility: "hidden", pointerEvents: "none" });
 	try {
 		const callout = probe.createDiv({ cls: "callout", attr: { "data-callout": type } });
 		const content = callout.createDiv({ cls: "callout-content" });
