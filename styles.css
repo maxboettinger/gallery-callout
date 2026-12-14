@@ -27,6 +27,7 @@
 .callout.gc-gallery > .callout-content > p {
 	display: contents;
 }
+.callout.gc-gallery > .callout-content > br,
 .callout.gc-gallery > .callout-content > p > br {
 	display: none;
 }
@@ -61,11 +62,11 @@
    Each callout gets exactly one layout. An explicit mode token wins, by the precedence
    carousel > masonry > grid that MODE_PRECEDENCE in src/options.ts mirrors; the body
    default (gc-mode-*) applies only when no mode token is present. A lone item with
-   `tile` is a grid tile in every mode. "Lone" means the content has no two non-<br>
-   siblings, neither among its own children nor inside one paragraph: caption text sits
-   inside .gc-item and never counts. Every mode-dependent rule starts with one of the
-   three callout selectors below, copied verbatim; test/styles.test.ts checks the copies
-   and evaluates what they match. */
+   `tile` is a grid tile in every mode. A lone callout carries .gc-lone, which the
+   enhancer sets when its owned item count is one: breaks, empty paragraphs and caption
+   text never count. CSS alone would need a nested :has(), which is invalid. Every
+   mode-dependent rule starts with one of the three callout selectors below, copied
+   verbatim; test/styles.test.ts checks the copies and evaluates what they match. */
 
 /* ===== Grid =====
    Pane-aware columns. With N the explicit or default count, W the content width and G
@@ -77,7 +78,7 @@
 :is(
 	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
 	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
-	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
+	.callout.gc-gallery[data-callout-metadata~="tile" i].gc-lone
 ) > .callout-content {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--gc-min-tile), (100% - (var(--gc-n) - 1) * var(--gc-gap)) / var(--gc-n) - 0.5px)), 1fr));
@@ -87,7 +88,7 @@
 :is(
 	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
 	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
-	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
+	.callout.gc-gallery[data-callout-metadata~="tile" i].gc-lone
 ) > .callout-content :is(.internal-embed, a, .gc-item, img) {
 	width: 100%;
 	height: 100%;
@@ -98,29 +99,38 @@
    column-width plus column-count gives the same cap and pane fit as the grid maths:
    min(N, floor((W + G) / (min-tile + G))) columns, at least one, shrinking with the pane. */
 :is(
-	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content {
 	columns: var(--gc-min-tile) var(--gc-n);
 	column-gap: var(--gc-gap);
 }
 :is(
-	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content > :is(.internal-embed, img, a, .gc-item),
 :is(
-	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content > p > :is(.internal-embed, img, a, .gc-item) {
 	break-inside: avoid;
 	width: 100%;
 	margin-bottom: var(--gc-gap);
 }
+/* A lone masonry image fills its column at its natural ratio, even when the embed sets a
+   size (`![[a.png|80]]` writes width and height attributes). */
+:is(
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
+).gc-lone > .callout-content img {
+	width: 100%;
+	height: auto;
+}
 
 /* ===== Carousel ===== */
 :is(
-	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content {
 	display: flex;
 	gap: var(--gc-gap);
@@ -130,12 +140,12 @@
 	padding-bottom: var(--size-2-2);
 }
 :is(
-	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content > :is(.internal-embed, img, a, .gc-item),
 :is(
-	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content > p > :is(.internal-embed, img, a, .gc-item) {
 	flex: 0 0 100%;
 	scroll-snap-align: center;
@@ -146,8 +156,8 @@
 }
 /* Inside a linked or captioned slide, pass the slide height down to the image. */
 :is(
-	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content :is(a, .gc-item) > :is(.internal-embed, a) {
 	display: flex;
 	align-items: center;
@@ -157,8 +167,8 @@
 	min-height: 0;
 }
 :is(
-	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="carousel" i]:not([data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-carousel .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ) > .callout-content img {
 	max-width: 100%;
 	max-height: 100%;
@@ -177,12 +187,12 @@
 :is(
 	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
 	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
-	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
-):not([data-callout-metadata~="tile" i], :has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))) > .callout-content,
+	.callout.gc-gallery[data-callout-metadata~="tile" i].gc-lone
+).gc-lone:not([data-callout-metadata~="tile" i]) > .callout-content,
 :is(
-	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
-):not([data-callout-metadata~="tile" i], :has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))) > .callout-content {
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
+).gc-lone:not([data-callout-metadata~="tile" i]) > .callout-content {
 	--gc-columns: 1;
 	--gc-thumb-height: auto;
 }
@@ -335,11 +345,11 @@ body.gc-titleless-pad .callout.gc-gallery.gc-no-title:not([data-callout-metadata
 body.gc-pad-bottom :is(
 	.callout.gc-gallery[data-callout-metadata~="grid" i]:not([data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
 	body.gc-mode-grid .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i]),
-	.callout.gc-gallery[data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))
+	.callout.gc-gallery[data-callout-metadata~="tile" i].gc-lone
 ):not([data-callout-metadata~="plain" i]) > .callout-content,
 body.gc-pad-bottom :is(
-	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)))),
-	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i]:not(:has(> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br))))
+	.callout.gc-gallery[data-callout-metadata~="masonry" i]:not([data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone),
+	body.gc-mode-masonry .callout.gc-gallery:not([data-callout-metadata~="grid" i], [data-callout-metadata~="masonry" i], [data-callout-metadata~="carousel" i], [data-callout-metadata~="tile" i].gc-lone)
 ):not([data-callout-metadata~="plain" i]) > .callout-content {
 	padding-bottom: var(--gc-pad-bottom, 0px);
 }
@@ -377,6 +387,12 @@ body.gc-pad-bottom :is(
 	justify-content: center;
 	gap: var(--size-2-2);
 	padding-top: var(--size-2-2);
+}
+/* A collapsed callout hides its content natively; its controls sit outside the content,
+   so hide them too. display: none also takes them out of the focus order. */
+.callout.gc-gallery.is-collapsed > .gc-nav,
+.callout.gc-gallery.is-collapsed > .gc-dots {
+	display: none;
 }
 .callout.gc-gallery > .gc-dots > .gc-dot {
 	width: 8px;

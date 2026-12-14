@@ -184,7 +184,8 @@ function closing(text: string, open: number): number {
 }
 
 /** A modelled callout: its metadata tokens as written, extra callout classes, body classes,
- *  and whether its content holds more than one layout item. */
+ *  and whether its content holds more than one layout item. The enhancer publishes a lone
+ *  item as the LONE_CLASS class, so a modelled lone callout carries it. */
 interface Callout {
 	tokens: string[];
 	classes?: string[];
@@ -192,18 +193,19 @@ interface Callout {
 	multi: boolean;
 }
 
-/** The `:has()` argument every rule uses for "more than one layout item". */
-const MULTI = "> .callout-content > :not(br) ~ :not(br), > .callout-content > p > :not(br) ~ :not(br)";
+/** The class the enhancer sets when an owned gallery has exactly one layout item. */
+const LONE = "gc-lone";
 
 function matchCompound(compound: string, c: Callout, target: "callout" | "body"): boolean {
 	let rest = compound;
 	while (rest) {
 		const cls = /^\.([\w-]+)/.exec(rest);
 		const type = /^([a-z]+)/.exec(rest);
-		const pseudo = /^:(is|not|has)\(/.exec(rest);
+		const pseudo = /^:(is|not)\(/.exec(rest);
 		if (cls) {
 			const name = cls[1] as string;
-			const own = target === "body" ? (c.body ?? []) : ["callout", "gc-gallery", ...(c.classes ?? [])];
+			const lone = c.multi ? [] : [LONE];
+			const own = target === "body" ? (c.body ?? []) : ["callout", "gc-gallery", ...lone, ...(c.classes ?? [])];
 			if (!own.includes(name)) return false;
 			rest = rest.slice(cls[0].length);
 		} else if (type) {
@@ -220,15 +222,8 @@ function matchCompound(compound: string, c: Callout, target: "callout" | "body")
 		} else if (pseudo) {
 			const end = closing(rest, pseudo[0].length - 1);
 			const arg = rest.slice(pseudo[0].length, end - 1);
-			let ok: boolean;
-			if (pseudo[1] === "has") {
-				expect(arg.replace(/\s+/g, " ").trim()).toBe(MULTI);
-				ok = target === "callout" && c.multi;
-			} else {
-				const any = splitOutside(arg, ",").some((s) => matchComplex(s, c, target));
-				ok = pseudo[1] === "is" ? any : !any;
-			}
-			if (!ok) return false;
+			const any = splitOutside(arg, ",").some((s) => matchComplex(s, c, target));
+			if ((pseudo[1] === "is") !== any) return false;
 			rest = rest.slice(end);
 		} else {
 			throw new Error(`Unexpected selector text ${rest}`);
@@ -395,61 +390,34 @@ describe("pane-based columns", () => {
 });
 
 describe("lone items, tiles and fit", () => {
-	/** Model of the content children; `item` is any accepted layout item, `gc-item` a captioned one. */
-	interface El {
-		tag: string;
-		cls?: string[];
-		children?: El[];
-		parent?: El;
-	}
-	const el = (tag: string, children: El[] = [], cls: string[] = []): El => {
-		const node: El = { tag, cls, children };
-		for (const child of children) child.parent = node;
-		return node;
-	};
-	const embed = () => el("span", [el("img")], ["internal-embed", "image-embed"]);
-	const linked = () => el("a", [embed()]);
-	const captioned = () => el("span", [embed(), el("span", [], ["gc-caption"])], ["gc-item"]);
+	const enhance = read("src/enhance.ts");
 
-	function matchSimple(node: El, compound: string): boolean {
-		const not = /^:not\(([a-z]+)\)$/.exec(compound);
-		if (not) return node.tag !== not[1];
-		if (compound.startsWith(".")) return (node.cls ?? []).includes(compound.slice(1));
-		return node.tag === compound;
-	}
+	it("detects a lone item through the enhancer's item count, not a CSS :has()", () => {
+		// ownedItems already skips breaks, empty paragraphs and caption children, so shapes such
+		// as <p><br></p><p><img></p> count one item. CSS cannot express that without nested :has().
+		expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/:has\(/);
+		expect(enhance).toMatch(new RegExp(`export const LONE_CLASS = "${LONE}";`));
+		expect(enhance).toMatch(/callout\.toggleClass\(LONE_CLASS, items\.length === 1\);/);
+		expect(gallery.some((s) => s.includes(`.${LONE}`))).toBe(true);
+	});
 
-	/** Evaluate a relative `:has()` selector built from `>`, `~`, tags, classes and `:not(tag)`. */
-	function has(root: El, relative: string): boolean {
-		const steps = relative.trim().split(/\s+/);
-		let current: El[] = [root];
-		for (let i = 0; i < steps.length; i += 2) {
-			const [combinator, compound] = [steps[i], steps[i + 1] ?? ""];
-			const next: El[] = [];
-			for (const node of current) {
-				const pool =
-					combinator === ">" ? (node.children ?? []) : (node.parent?.children ?? []).slice((node.parent?.children ?? []).indexOf(node) + 1);
-				next.push(...pool.filter((n) => matchSimple(n, compound)));
-			}
-			current = next;
-		}
-		return current.length > 0;
-	}
+	it("removes the lone class on cleanup with the other marker classes", () => {
+		const restore = /for \(const cls of \[([^\]]*)\]\) el\.toggleClass\(cls, classes\.includes\(cls\)\);/.exec(enhance);
+		expect(restore?.[1]?.split(",").map((s) => s.trim())).toEqual(["GALLERY_MARKER", '"gc-no-title"', "LONE_CLASS"]);
+	});
 
-	const shapes: [string, El[], boolean][] = [
-		["embed", [el("p", [embed()])], false],
-		["linked", [el("p", [linked()])], false],
-		["captioned", [el("p", [captioned()])], false],
-		["raw img", [el("img")], false],
-		["trailing break", [el("p", [embed(), el("br")])], false],
-		["two in one paragraph", [el("p", [embed(), el("br"), linked()])], true],
-		["two paragraphs", [el("p", [embed()]), el("p", [captioned()])], true],
-		["raw img and paragraph", [el("img"), el("p", [embed()])], true],
-	];
+	it("hides line breaks between items at both item levels", () => {
+		const hidden = rulesWith(/display: none/, /> br$/).flatMap((r) => r.selectors);
+		expect(hidden).toContain(".callout.gc-gallery > .callout-content > br");
+		expect(hidden).toContain(".callout.gc-gallery > .callout-content > p > br");
+	});
 
-	it("counts layout items across accepted shapes, ignoring breaks and caption children", () => {
-		for (const [name, children, multi] of shapes) {
-			const callout = el("div", [el("div", children, ["callout-content"])], ["callout"]);
-			expect(splitOutside(MULTI, ",").some((r) => has(callout, r)), name).toBe(multi);
+	it("fills a lone masonry image at its natural ratio, overriding embed size attributes", () => {
+		const fill = only(/width: 100%;\s*height: auto;/, /> \.callout-content img$/);
+		for (const { c, fallback } of callouts) {
+			const tile = c.tokens.some((t) => t.toLowerCase() === "tile");
+			const want = !c.multi && !tile && expectedLayout(c, fallback) === "masonry";
+			expect(applies(fill, c), JSON.stringify(c)).toBe(want);
 		}
 	});
 
@@ -511,6 +479,18 @@ describe("titles and folds", () => {
 			expect(applies(icon, titled(tokens, ["is-collapsible"]))).toBe(tokens.includes("plain"));
 		}
 		expect(gallery.filter((s) => s.includes("callout-fold"))).toEqual([]);
+	});
+
+	it("hides carousel controls, and so their focus stops, while the callout is collapsed", () => {
+		for (const part of ["gc-nav", "gc-dots"]) {
+			const rule = only(/display: none/, new RegExp(`> \\.${part}$`));
+			for (const tokens of subsets(["carousel", "plain", "title"])) {
+				for (const classes of subsets(["is-collapsible", "is-collapsed"])) {
+					const c = { tokens, classes, multi: true };
+					expect(applies(rule, c), `${part} ${tokens} ${classes}`).toBe(classes.includes("is-collapsed"));
+				}
+			}
+		}
 	});
 
 	it("pads only hidden auto titles at the top and skips plain", () => {

@@ -16,6 +16,10 @@ import type { GallerySettings } from "./settings";
  *  Live Preview's DOM clone, so the visible copy carries it too. */
 export const GALLERY_MARKER = "gc-gallery";
 
+/** Class on an owned callout with exactly one layout item. The stylesheet keys lone-item
+ *  layout off it: the item count lives here, and CSS could only approximate it. */
+export const LONE_CLASS = "gc-lone";
+
 const CAPTION_WRAPPER = "gc-item";
 // Live Preview copies attributes. A per-load value distinguishes our clones from authored HTML.
 const OWNER = crypto.getRandomValues(new Uint32Array(2)).join("-");
@@ -256,7 +260,7 @@ function restoreAttribute(el: HTMLElement, name: string): void {
 	if (name === "class") {
 		// Native fold state and other classes can change while the gallery is active.
 		const classes = typeof value === "string" ? value.split(/\s+/) : [];
-		for (const cls of [GALLERY_MARKER, "gc-no-title"]) el.toggleClass(cls, classes.includes(cls));
+		for (const cls of [GALLERY_MARKER, "gc-no-title", LONE_CLASS]) el.toggleClass(cls, classes.includes(cls));
 	} else if (typeof value === "string") el.setAttribute(name, value);
 	else el.removeAttribute(name);
 	el.removeAttribute(ORIGINAL + name);
@@ -411,6 +415,7 @@ export function syncCalloutState(callout: HTMLElement, settings: GallerySettings
 	}
 	rememberAttribute(callout, "class");
 	callout.addClass(GALLERY_MARKER);
+	callout.toggleClass(LONE_CLASS, items.length === 1);
 	const meta = parseGalleryMeta(callout.getAttribute("data-callout-metadata"));
 	const title = directChild(callout, "callout-title");
 	const inner = title ? directChild(title, "callout-title-inner") : null;
