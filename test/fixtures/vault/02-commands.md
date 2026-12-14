@@ -1,0 +1,183 @@
+# 02 Commands
+
+Positions are line:column. Lines are the editor's line numbers (turn on Show line numbers in Source mode). Column counts the characters left of the cursor.
+Undo, or recopy the vault, after every case. Exact expected outputs are in the protocol README.
+
+### S1 complete lines with final newline
+
+Select 10:0 to 13:0. Expect: one-click conversion, heading outside.
+
+![[wide.svg]]
+
+![[tall.svg]]
+# Heading after the images
+
+### S2 complete lines without final newline
+
+Select 19:0 to 21:13. Expect: one-click conversion, heading outside.
+
+![[wide.svg]]
+
+![[tall.svg]]
+# Heading after the images
+
+### S3 image line before a heading
+
+Select 28:0 to 28:13. Expect: one-click conversion, blank line before heading.
+
+![[wide.svg]]
+# Heading
+
+### S4 image and newline before a heading
+
+Select 35:0 to 36:0. Expect: same document as S3.
+
+![[wide.svg]]
+# Heading
+
+### S5 reversed selection, drag from the second position back to the first
+
+Select 43:13 to 42:0. Expect: one-click conversion.
+
+![[wide.svg]]
+![[tall.svg]]
+
+### S6 caption and parentheses
+
+Select 49:0 to 51:42. Expect: one-click conversion, embeds verbatim.
+
+![[square.svg|A caption]]
+![](assets/square_(1).svg)
+![](https://example.invalid/photo_(1).png)
+
+### M1 prose and images
+
+Select 57:0 to 59:13. Expect: Copy as gallery only.
+
+Trip notes
+![[wide.svg]]
+![[tall.svg]]
+
+### M2 embed alone inside prose
+
+Select 65:7 to 65:20. Expect: Copy as gallery only.
+
+Before ![[wide.svg]] after
+
+### M3 two embeds on one line
+
+Select 71:0 to 71:27. Expect: Copy as gallery only.
+
+![[wide.svg]] ![[tall.svg]]
+
+### M4 linked image among plain images
+
+Select 77:0 to 79:13. Expect: Copy as gallery only, linked image left out.
+
+![[wide.svg]]
+[![Linked square](assets/square.svg)](https://example.invalid/linked)
+![[tall.svg]]
+
+### M5 note embed and image
+
+Select 85:0 to 86:13. Expect: Copy as gallery only, image only.
+
+![[sample-note]]
+![[wide.svg]]
+
+### N1 note and PDF embeds only
+
+Select 92:0 to 93:15. Expect: neither command.
+
+![[sample-note]]
+![[sample.pdf]]
+
+### N2 partial embed
+
+Select 99:0 to 99:8. Expect: neither command.
+
+![[wide.svg]]
+
+### N3 image inside a link, inner embed selected
+
+Select 105:1 to 105:36. Expect: neither command.
+
+[![Linked square](assets/square.svg)](https://example.invalid/linked)
+
+### N4 inside a fence, delimiters outside the selection
+
+Select 112:0 to 112:13. Expect: neither command.
+
+```
+![[wide.svg]]
+```
+
+### N5 inside a four-backtick fence after an inner three-backtick line
+
+Select 121:0 to 121:13. Expect: neither command.
+
+````
+```
+![[wide.svg]]
+````
+
+### N6 inside a tilde fence
+
+Select 129:0 to 129:13. Expect: neither command.
+
+~~~
+![[wide.svg]]
+~~~
+
+### N7 inline code
+
+Select 136:1 to 136:14. Expect: neither command.
+
+`![[wide.svg]]`
+
+### N8 escaped embed
+
+Select 142:0 to 142:14. Expect: neither command.
+
+\![[wide.svg]]
+
+### N9 indented code
+
+Select 148:0 to 148:17. Expect: neither command.
+
+    ![[wide.svg]]
+
+### I1 insert mid-line
+
+Put the cursor at 154:3, then run Insert gallery.
+
+abcdef
+Following line.
+
+### I2 insert at line start
+
+Put the cursor at 161:0, then run Insert gallery.
+
+abcdef
+Following line.
+
+### I3 insert at line end
+
+Put the cursor at 168:6, then run Insert gallery.
+
+abcdef
+Following line.
+
+### I4 insert on an empty line
+
+Put the cursor at 176:0, then run Insert gallery.
+
+Line above.
+
+Line below.
+
+### E1 end of file
+
+Keep these as the last lines, with no newline after the embed. Select 183:0 to 183:15 (one-click conversion). After undo, put the cursor at 183:15 and run Insert gallery.
+
+![[square.svg]]
