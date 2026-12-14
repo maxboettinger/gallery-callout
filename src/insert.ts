@@ -161,17 +161,24 @@ function referenceDestinationLine(lines: Line[], n: number, rest: string): boole
 		: /^[ \t]+["'(]/.test(suffix);
 }
 
-/** One way to read block structure the scanner cannot settle on its own. */
+/** How a view closes single-dollar math. Reading view takes the first valid closer in
+ *  the paragraph. Live Preview tries only the next unescaped dollar on the same line. */
+type InlineMath = "paragraph" | "line";
+
+/** One way to read Markdown the scanner cannot settle on its own. */
 interface Reading {
 	/** A line starting with `<` opens an HTML block (else it may be an autolink or text). */
 	html: boolean;
 	/** Indentation and possible list markers can continue the previous paragraph. */
 	lazyIndent: boolean;
+	math: InlineMath;
 }
 
 /** Every combination of the ambiguous choices. */
 const READINGS: Reading[] = [true, false].flatMap((html) =>
-	[false, true].map((lazyIndent) => ({ html, lazyIndent }))
+	[false, true].flatMap((lazyIndent) =>
+		(["paragraph", "line"] as const).map((math) => ({ html, lazyIndent, math }))
+	)
 );
 
 /** Scan each chunk of prose before deciding whether the next line opens a block.
@@ -216,7 +223,7 @@ function scanReading(doc: string, lines: Line[], reading: Reading): EmbedSpan[] 
 		if (start === null) return;
 		const base = start;
 		const chunk = doc.slice(base, lines[before - 1]?.end ?? base);
-		region = scanChunk(chunk, base, region, spans, referenceStarts, (open, inLabel) => {
+		region = scanChunk(chunk, base, region, spans, referenceStarts, reading.math, (open, inLabel) => {
 			const end = blockEnd(base + open, before, inLabel);
 			if (end !== null) return end === -1 ? -1 : end - base;
 			const close = chunk.indexOf("-->", open + 4);
@@ -445,6 +452,49 @@ function opensMath(s: string, i: number): boolean {
 	return isBlank(containerPrefix(s.slice(lineStart(s, i), i)).rest);
 }
 
+const isDigit = (c: string | undefined): boolean => c !== undefined && c >= "0" && c <= "9";
+
+/** A dollar closes math after a non-space character and before a non-digit. */
+const validCloser = (s: string, j: number): boolean => !isSpace(s[j - 1]) && !isDigit(s[j + 1]);
+
+/** For each offset, the first dollar at or after it that can close Reading view math:
+ *  valid, and after an even run of backslashes. -1 when there is none. Built backwards
+ *  in one pass, so openers without a closer never rescan the chunk. */
+function paragraphClosers(s: string): Int32Array {
+	const next = new Int32Array(s.length + 1).fill(-1);
+	for (let j = s.length - 1; j >= 0; j--) {
+		let closer = next[j + 1] ?? -1;
+		if (s[j] === "$" && validCloser(s, j)) {
+			let slashes = 0;
+			while (s[j - 1 - slashes] === "\\") slashes++;
+			if (slashes % 2 === 0) closer = j;
+		}
+		next[j] = closer;
+	}
+	return next;
+}
+
+/** End of the single-dollar math opened at `i`, or null when the dollar is text. An
+ *  opener needs a following character that is neither space nor another dollar. */
+function inlineMathEnd(
+	s: string,
+	i: number,
+	math: InlineMath,
+	closers: () => Int32Array
+): number | null {
+	const next = s[i + 1];
+	if (next === undefined || next === "$" || isSpace(next)) return null;
+	if (math === "paragraph") {
+		const close = closers()[i + 2] ?? -1;
+		return close === -1 ? null : close + 1;
+	}
+	for (let j = i + 2; j < s.length && s[j] !== "\n"; j++) {
+		if (s[j] !== "$" || s[j - 1] === "\\") continue;
+		return validCloser(s, j) ? j + 1 : null;
+	}
+	return null;
+}
+
 /** Return the closing delimiter of any comment or math region still open at chunk end. */
 function scanChunk(
 	s: string,
@@ -452,11 +502,13 @@ function scanChunk(
 	region: string | null,
 	out: EmbedSpan[],
 	referenceStarts: Set<number>,
+	math: InlineMath,
 	commentEnd: CommentEnd
 ): string | null {
 	const failedTitles = new Map<string, number>();
 	const labels = new Map<number, number>();
 	const code = codeSpanEnds(s);
+	let closers: Int32Array | null = null;
 	let i = 0;
 	while (i < s.length) {
 		if (region) {
@@ -474,6 +526,8 @@ function scanChunk(
 		} else if (s.startsWith("%%", i) || (s.startsWith("$$", i) && opensMath(s, i))) {
 			region = s.slice(i, i + 2);
 			i += 2;
+		} else if (c === "$") {
+			i = inlineMathEnd(s, i, math, () => (closers ??= paragraphClosers(s))) ?? i + 1;
 		} else if (s.startsWith("<!--", i)) {
 			const end = commentEnd(i, false);
 			if (end === -1) return "-->";
@@ -521,10 +575,12 @@ function scanChunk(
 	return region;
 }
 
-/** All embeds of `doc`. A span is eligible only when every reading finds it eligible. */
+/** All embeds of `doc`. A span is eligible only when every reading finds it eligible.
+ *  The math readings differ only when the document has a dollar. */
 function scanDocument(doc: string): { lines: Line[]; spans: EmbedSpan[] } {
 	const lines = splitLines(doc);
-	const [spans = [], ...others] = READINGS.map((reading) => scanReading(doc, lines, reading));
+	const readings = doc.includes("$") ? READINGS : READINGS.filter((r) => r.math === "paragraph");
+	const [spans = [], ...others] = readings.map((reading) => scanReading(doc, lines, reading));
 	const key = (span: EmbedSpan): string => `${span.start}:${span.end}`;
 	const agreed = others.map((list) => new Set(list.filter((s) => s.eligible).map(key)));
 	for (const span of spans) span.eligible &&= agreed.every((set) => set.has(key(span)));

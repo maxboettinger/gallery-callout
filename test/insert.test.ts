@@ -664,6 +664,117 @@ describe("classifySelection", () => {
 	});
 });
 
+describe("single-dollar math", () => {
+	/** Clipboard text of Copy as gallery, or null when the command is not offered. */
+	const copied = (doc: string, from = 0, to = doc.length): string | null => {
+		const { kind, embeds } = classifySelection(doc, from, to);
+		return kind === "none" ? null : buildGalleryCallout(embeds, "gallery");
+	};
+
+	it("protects image syntax inside an expression and keeps a visible embed beside it", () => {
+		const doc = "$x ![[a.png]] y$ ![[b.png]]";
+		expect(classifySelection(doc, 0, doc.length)).toEqual({ kind: "mixed", embeds: ["![[b.png]]"] });
+		expect(copied(doc)).toBe("> [!gallery]\n> ![[b.png]]");
+		expect(convert(doc, 0, doc.length)).toBeNull();
+		const inner = doc.indexOf("![[a.png]]");
+		expect(classifySelection(doc, inner, inner + 10).kind).toBe("none");
+	});
+
+	it("protects wiki and Markdown embeds that fill a whole expression line", () => {
+		for (const doc of ["$x ![[a.png]] y$", "$x ![](a.png) y$", "> $x ![[a.png]] y$"]) {
+			expect(classifySelection(doc, 0, doc.length).kind, doc).toBe("none");
+			expect(convert(doc, 0, doc.length), doc).toBeNull();
+			expect(copied(doc), doc).toBeNull();
+		}
+	});
+
+	it("keeps a visible embed between two expressions", () => {
+		expect(extractImageEmbeds("$x ![[a.png]] y$ ![[b.png]] $z$")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("$x$ ![[a.png]]")).toEqual(["![[a.png]]"]);
+		expect(extractImageEmbeds("![[a.png]] $x ![[b.png]] y$")).toEqual(["![[a.png]]"]);
+	});
+
+	it("treats escaped dollars as text", () => {
+		const opener = "\\$x ![[a.png]] y$";
+		expect(classifySelection(opener, 0, opener.length)).toEqual({ kind: "mixed", embeds: ["![[a.png]]"] });
+		expect(copied(opener)).toBe("> [!gallery]\n> ![[a.png]]");
+		expect(extractImageEmbeds("$x \\$ ![[a.png]] y$")).toEqual([]);
+		expect(extractImageEmbeds("$x ![[a.png]] \\$ y$ ![[b.png]]")).toEqual(["![[b.png]]"]);
+		expect(extractImageEmbeds("\\\\$x ![[a.png]] y$")).toEqual([]);
+		expect(extractImageEmbeds("$x ![[a.png]] y\\\\\\$ z$")).toEqual([]);
+	});
+
+	it("keeps images after currency text visible", () => {
+		const line = "$5 and $10 ![[a.png]]";
+		expect(classifySelection(line, 0, line.length)).toEqual({ kind: "mixed", embeds: ["![[a.png]]"] });
+		expect(copied(line)).toBe("> [!gallery]\n> ![[a.png]]");
+		const sentence = "Costs $5, see ![[a.png]] for the $10 deal.";
+		expect(extractImageEmbeds(sentence)).toEqual(["![[a.png]]"]);
+		expect(extractImageEmbeds("![[a.png]] costs $5 and ![[b.png]] costs $10")).toEqual([
+			"![[a.png]]",
+			"![[b.png]]",
+		]);
+	});
+
+	it("converts image lines that follow a price line", () => {
+		const doc = "Prices: $5 and $10\n![[a.png]]\n![[b.png]]\n";
+		const from = doc.indexOf("!");
+		expect(classifySelection(doc, from, doc.length)).toEqual({
+			kind: "images",
+			embeds: ["![[a.png]]", "![[b.png]]"],
+		});
+		expect(convert(doc, from, doc.length)).toBe(
+			"Prices: $5 and $10\n> [!gallery]\n> ![[a.png]]\n> ![[b.png]]\n"
+		);
+		expect(copied(doc, from)).toBe("> [!gallery]\n> ![[a.png]]\n> ![[b.png]]");
+	});
+
+	it.each([
+		["an opener before whitespace", "$ x ![[a.png]] y$"],
+		["a closer after whitespace", "$x ![[a.png]] y $"],
+		["a closer before a digit", "$x ![[a.png]] y$5"],
+		["an unclosed opener", "$x ![[a.png]]"],
+		["a dollar in inline code", "`$` ![[a.png]] $`"],
+		["a dollar in a link label", "[$a](https://x.test) ![[a.png]] b$"],
+		["a dollar in brackets", "[a $b] ![[a.png]] c$"],
+		["an expression that closes first", "$x$y ![[a.png]] z$"],
+	])("keeps the embed after %s", (_name, doc) => {
+		expect(extractImageEmbeds(doc)).toEqual(["![[a.png]]"]);
+	});
+
+	it.each([
+		["a letter before the opener", "a$x ![[a.png]] y$"],
+		["a letter after the closer", "$x ![[a.png]] y$a"],
+		["digits inside", "$5 and ![[a.png]] 10$"],
+		["a backtick inside", "$a `b ![[a.png]] c$"],
+		["a comment inside", "$x <!-- ![[a.png]] --> y$"],
+		["a dollar pair as closer", "$x ![[a.png]] y$$"],
+		["a literal dollar before the opener", "a $$x ![[a.png]] y$"],
+		["Reading view skipping an invalid closer", "$x ![[a.png]] y $z$"],
+		["Reading view skipping a closer before a digit", "$x ![[a.png]] y$5 z$"],
+		["Reading view closing after an escaped backslash", "$x ![[a.png]] y\\\\$"],
+		["Reading view spanning lines", "$x\n![[a.png]]\ny$"],
+		["Reading view spanning quoted lines", "> $x\n> ![[a.png]]\n> y$"],
+		["Reading view spanning a price", "$5 for A\n![[a.png]]\nand 3$ back"],
+		["Live Preview skipping a closer after a backslash", "$x y\\\\$ ![[a.png]] z$"],
+	])("protects the embed with %s", (_name, doc) => {
+		expect(extractImageEmbeds(doc)).toEqual([]);
+		const start = doc.indexOf("![");
+		expect(classifySelection(doc, start, doc.indexOf("]", start + 4) + 2).kind).toBe("none");
+	});
+
+	it("ends an expression at a blank line", () => {
+		expect(extractImageEmbeds("$x\n\n![[a.png]] y$")).toEqual(["![[a.png]]"]);
+	});
+
+	it("bounds work across many unclosed openers", () => {
+		const doc = "$x ".repeat(2048) + "![[b.png]]";
+		const { text, counts } = countedText(doc);
+		expect(extractImageEmbeds(text)).toEqual(["![[b.png]]"]);
+		expect(counts.reads + counts.searched).toBeLessThan(64 * doc.length);
+	});
+});
+
 describe("buildSelectionReplacement", () => {
 	it("returns null for anything but an images selection", () => {
 		expect(buildSelectionReplacement("Notes ![[a.png]]", 0, 16, "gallery")).toBeNull();
@@ -843,8 +954,24 @@ describe("fixture 02-commands", () => {
 	});
 
 	it("E1 converts the last line without a final newline", () => {
-		expect(applied([183, 0], [183, 15])).toBe(
-			docWith([183, 0], [183, 15], "> [!gallery]\n> ![[square.svg]]")
+		expect(applied([218, 0], [218, 15])).toBe(
+			docWith([218, 0], [218, 15], "> [!gallery]\n> ![[square.svg]]")
 		);
+	});
+
+	it("S7 converts image lines after a price line", () => {
+		expect(applied([184, 0], [185, 13])).toBe(
+			docWith([184, 0], [185, 13], "> [!gallery]\n> ![[wide.svg]]\n> ![[tall.svg]]")
+		);
+	});
+
+	it("M6 and M7 copy only the images outside math", () => {
+		expect(kind([191, 0], [191, 33])).toEqual({ kind: "mixed", embeds: ["![[tall.svg]]"] });
+		expect(kind([197, 0], [197, 20])).toEqual({ kind: "mixed", embeds: ["![[wide.svg]]"] });
+	});
+
+	it("N10 and N11 protect images inside math", () => {
+		expect(kind([203, 0], [204, 26]).kind).toBe("none");
+		expect(kind([211, 0], [211, 13]).kind).toBe("none");
 	});
 });

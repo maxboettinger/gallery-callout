@@ -84,7 +84,10 @@ Callout C below is `> [!gallery]` followed by one `> <embed>` line per image, ve
 | M1, M3 | Only Copy as gallery. Clipboard: C with wide, tall. | not run |
 | M2, M5 | Only Copy as gallery. Clipboard: C with wide. | not run |
 | M4 | Only Copy as gallery. Clipboard: C with wide, tall. The linked image is absent. | not run |
-| N1 to N9, 02b | Neither command. | not run |
+| S7 | Turn offered. The price line stays above C with wide, tall. | not run |
+| M6 | Only Copy as gallery. Clipboard: C with tall. The image inside the math is absent. | not run |
+| M7 | Only Copy as gallery. Clipboard: C with wide. | not run |
+| N1 to N11, 02b | Neither command. | not run |
 | I1 | `abc`, `> [!gallery]`, `> `, blank line, `def`. Cursor after the empty quote marker. | not run |
 | I2, I3, I4 | Existing text stays verbatim, the callout does not absorb it, and a blank line separates the callout from following text. | not run |
 | E1 | Turn converts the last line. Insert at its end keeps the embed and adds the callout after it. | not run |

@@ -176,8 +176,43 @@ Line above.
 
 Line below.
 
+### S7 image lines after prices
+
+Select 184:0 to 185:13. Expect: one-click conversion, price line outside.
+
+Prices: $5 and $10
+![[wide.svg]]
+![[tall.svg]]
+
+### M6 inline math beside an image
+
+Select 191:0 to 191:33. Expect: Copy as gallery only, the image inside the math left out.
+
+$x ![[wide.svg]] y$ ![[tall.svg]]
+
+### M7 escaped dollar
+
+Select 197:0 to 197:20. Expect: Copy as gallery only.
+
+\$x ![[wide.svg]] y$
+
+### N10 images inside inline math
+
+Select 203:0 to 204:26. Expect: neither command.
+
+$x ![[wide.svg]] y$
+$x ![](assets/wide.svg) y$
+
+### N11 math across lines in Reading view
+
+Select 211:0 to 211:13. Expect: neither command.
+
+$5 for A
+![[wide.svg]]
+and 3$ back
+
 ### E1 end of file
 
-Keep these as the last lines, with no newline after the embed. Select 183:0 to 183:15 (one-click conversion). After undo, put the cursor at 183:15 and run Insert gallery.
+Keep these as the last lines, with no newline after the embed. Select 218:0 to 218:15 (one-click conversion). After undo, put the cursor at 218:15 and run Insert gallery.
 
 ![[square.svg]]
