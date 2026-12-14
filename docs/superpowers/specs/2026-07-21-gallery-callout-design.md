@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-21
 **Status:** Approved
-**Repo:** `~/github/gallery-callout` · Plugin id: `gallery-callout`
+**Repo:** `/path/to/gallery-callout` · Plugin id: `gallery-callout`
 
 ## Problem
 
@@ -85,7 +85,7 @@ Current official `obsidian-sample-plugin` scaffold (July 2026 state):
 - ESLint 9 flat config with official `eslint-plugin-obsidianmd`.
 - `manifest.json`: `id: gallery-callout`, `isDesktopOnly: false`, `minAppVersion: 1.6.0`. `versions.json` maintained via `version-bump.mjs`.
 - MIT `LICENSE`, `README.md` with syntax reference + screenshots.
-- **Dev loop:** build output symlinked into the maxnet_remote vault's `.obsidian/plugins/gallery-callout/` with a `.hotreload` marker; pjeby's hot-reload plugin installed in the vault; verified live via obsidian-cli (reload, error capture, screenshots).
+- **Dev loop:** build output symlinked into the test vault's `.obsidian/plugins/gallery-callout/` with a `.hotreload` marker; pjeby's hot-reload plugin installed in the vault; verified live via obsidian-cli (reload, error capture, screenshots).
 - **Release:** GitHub Actions on tag push (tag == manifest version, no `v` prefix) → build → draft release with `main.js`, `manifest.json`, `styles.css` as individual assets. BRAT-installable; community-platform-submittable later (post-May-2026 dashboard flow).
 
 ## Testing

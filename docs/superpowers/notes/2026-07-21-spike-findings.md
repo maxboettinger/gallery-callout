@@ -1,7 +1,7 @@
 # Task 2 spike findings — callout DOM + post-processor behavior
 
 **Date:** 2026-07-21
-**Method:** Temporary `registerMarkdownPostProcessor` logging block added to `src/main.ts` (per the task brief), built with `npm run build`, exercised against `/Users/max/Documents/maxnet_remote/gallery-callout-test.md` via the `obsidian-cli` skill (plugin reload, `eval`, `dev:console`, `dev:cdp` for real key events, `dev:screenshot`). Spike code has been reverted (`git checkout -- src/main.ts`); the vault test note is kept for later tasks.
+**Method:** Temporary `registerMarkdownPostProcessor` logging block added to `src/main.ts` (per the task brief), built with `npm run build`, exercised against `/path/to/test-vault/gallery-callout-test.md` via the `obsidian-cli` skill (plugin reload, `eval`, `dev:console`, `dev:cdp` for real key events, `dev:screenshot`). Spike code has been reverted (`git checkout -- src/main.ts`); the vault test note is kept for later tasks.
 
 Test note body used:
 
@@ -10,16 +10,16 @@ Test note body used:
 
 > [!gallery]
 > ![](https://picsum.photos/id/1015/600/400)
-> ![[Bildschirmfoto 2026-07-07 um 09.26.01.png]]
-> ![[Bildschirmfoto 2026-07-07 um 09.27.23.png|A real caption]]
+> ![[sample-1.png]]
+> ![[sample-2.png|A real caption]]
 > ![[does-not-exist.png]]
 
 > [!gallery|masonry 3 tall]
-> ![[Bildschirmfoto 2026-07-07 um 09.26.01.png]]
-> ![[Bildschirmfoto 2026-07-07 um 09.27.23.png]]
+> ![[sample-1.png]]
+> ![[sample-2.png]]
 ```
 
-(Both screenshot files from the brief's example resolved directly in this vault, at `90 - ⚙️ Utils/92 - 🖼️ Media/`.)
+(Both screenshot files from the brief's example resolved directly in this vault, at `Attachments/`.)
 
 ---
 
@@ -52,12 +52,12 @@ Neither, precisely — in every firing observed, `el` was **not** the callout el
 
 - **Before the `<img>` loads** (captured mid-edit, transient state): the embed is a `<span>` with no nested `<img>` yet, text content is the literal filename:
   ```html
-  <span alt="Bildschirmfoto 2026-07-07 um 09.26.01.png" src="Bildschirmfoto 2026-07-07 um 09.26.01.png" class="internal-embed">Bildschirmfoto 2026-07-07 um 09.26.01.png</span>
+  <span alt="sample-1.png" src="sample-1.png" class="internal-embed">sample-1.png</span>
   ```
 - **After the `<img>` loads** (steady state, the common case):
   ```html
-  <span alt="Bildschirmfoto 2026-07-07 um 09.26.01.png" src="Bildschirmfoto 2026-07-07 um 09.26.01.png" class="internal-embed media-embed image-embed is-loaded">
-    <img alt="Bildschirmfoto 2026-07-07 um 09.26.01.png" src="app://<token>/Users/max/Documents/maxnet_remote/90%20-%20…/Bildschirmfoto%202026-07-07%20um%2009.26.01.png?1783409166007">
+  <span alt="sample-1.png" src="sample-1.png" class="internal-embed media-embed image-embed is-loaded">
+    <img alt="sample-1.png" src="app://<token>/path/to/test-vault/Attachments/sample-1.png?1783409166007">
   </span>
   ```
   Class list: `internal-embed media-embed image-embed is-loaded` (not just `image-embed` — also carries `media-embed`). Both the span and its inner `<img>` carry the same `alt`.
